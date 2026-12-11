@@ -22,8 +22,6 @@ export interface ValueConvertersAPI {
     specToBooleanConverter: SpecValueConverter<boolean>
     toStringConverter: MDVConverter<string>
     specToStringConverter: SpecValueConverter<string>
-
-    getMdvConverters: () => {[key: string]: MDVConverter<any>}
 }
 
 // To allow unit tests to access the converters and test them and invocations
@@ -97,20 +95,6 @@ export class ValueConverters implements ValueConvertersAPI {
     }
     specToStringConverter(v: string | undefined) {
         return v?.toLowerCase()
-    }
-
-    private _mdvConvertersCache: {[key: string]: MDVConverter<any>}
-    getMdvConverters() {
-        this._mdvConvertersCache = {
-            string: this.toStringConverter,
-            number: this.toFloatConverter,
-            boolean: this.toBooleanConverter
-        }
-        this.getMdvConverters = this.getMdvConvertersFromCache
-        return this.getMdvConvertersFromCache()
-    }
-    private getMdvConvertersFromCache() {
-        return this._mdvConvertersCache
     }
 }
 

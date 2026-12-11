@@ -38,20 +38,20 @@ interface ValueMatcherSpec<T extends SNB> {
 function newStingValueMatcherSpec(vc: ValueConverters, unitTestId: string, regex: RegExp, trueAlphabetical?: boolean): ValueMatcherSpec<string> {
     return {
         specPattern: regex,
-        valueMatcherFnFactory: getPlainValueMatcherFnFactory<string>(vc, vc.specToStringConverter.bind(vc), '' /* type representative */),
+        valueMatcherFnFactory: getPlainValueMatcherFnFactory<string>(vc.specToStringConverter.bind(vc), vc.toStringConverter.bind(vc)),
         compareFn: trueAlphabetical ? CollatorTrueAlphabeticalCompare : CollatorCompare,
         unitTestsId: unitTestId
     }
 }
 function newNumberValueMatcherSpec(vc: ValueConverters, unitTestId: string, regex: RegExp, representative: number): ValueMatcherSpec<number> {
+    const isInt: boolean = Number.isInteger(representative)
     return {
         specPattern: regex,
         valueMatcherFnFactory: getPlainValueMatcherFnFactory<number>(
-            vc,
-            (representative == ~~representative) ? vc.specToIntConverter.bind(vc) : vc.specToFloatConverter.bind(vc),
-            representative
+            isInt ? vc.specToIntConverter.bind(vc) : vc.specToFloatConverter.bind(vc),
+            isInt ? vc.toIntConverter.bind(vc) : vc.toFloatConverter.bind(vc)
         ),
-        compareFn:  (representative == ~~representative) ? CompareIntFn : CompareFloatFn,
+        compareFn: isInt ? CompareIntFn : CompareFloatFn,
         unitTestsId: unitTestId
     }
 }
@@ -59,7 +59,7 @@ function newNumberValueMatcherSpec(vc: ValueConverters, unitTestId: string, rege
 function newBooleanValueMatcherSpec(vc: ValueConverters, unitTestId: string, regex: RegExp): ValueMatcherSpec<boolean> {
     return {
         specPattern: regex,
-        valueMatcherFnFactory: getPlainValueMatcherFnFactory<boolean>(vc, vc.specToBooleanConverter.bind(vc), true /* type representative */),
+        valueMatcherFnFactory: getPlainValueMatcherFnFactory<boolean>(vc.specToBooleanConverter.bind(vc), vc.toBooleanConverter.bind(vc)),
         compareFn: CompareBoolFn,
         unitTestsId: unitTestId
     }
@@ -80,7 +80,7 @@ const INT_VALUE_MATCHER_REGEX = /valueN\(\s*([-+]?\d+(?:E[-+]?\d+)?)\s*\)/i
 const FLOAT_VALUE_MATCHER_REGEX = /valueF\(\s*([-+]?\d+\.\d+(?:E[-+]?\d+)?)\s*\)/i
 const BOOL_VALUE_MATCHER_REGEX = /valueB\(\s*(true|false|yes|no|\d)\s*\)/i  // for \d only 0 or 1 are accepted, intentionally \d spec here
 
-function getPlainValueMatcherFnFactory<T extends SNB>(vc: ValueConverters, specValueConverter: SpecValueConverter<SorNorB<T>>, theType: any): MDataMatcherFactory<T> {
+function getPlainValueMatcherFnFactory<T extends SNB>(specValueConverter: SpecValueConverter<SorNorB<T>>, mdvConverter: MDVConverter<SorNorB<T>>): MDataMatcherFactory<T> {
     return (specsMatch: RegExpMatchArray, compareFn: CompareFn<SorNorB<T>>): MDataMatcher|undefined => {
         const EXACT_VALUE_IDX = 1 // Related to the spec regexp
         const DEFAULT_MDATA_VALUE_FOR_EMPTY_VALUE_IDX = 2 // Related to the spec regexp
@@ -88,10 +88,6 @@ function getPlainValueMatcherFnFactory<T extends SNB>(vc: ValueConverters, specV
         const expectedValue: SorNorB<T>|undefined = specValueConverter(expectedValueString)
         if (expectedValue===undefined) {
             return undefined  // syntax error in expected value in spec
-        }
-        let mdvConverter: MDVConverter<SorNorB<T>>|undefined = vc.getMdvConverters()[typeof theType]
-        if (mdvConverter === undefined) {
-            return undefined  // Error in the code, theType should be one of the supported types
         }
         return (mdataValue: MDataValueType | undefined): boolean => {
             const mdvToUse = mdataValue !== undefined ? mdataValue : specsMatch[DEFAULT_MDATA_VALUE_FOR_EMPTY_VALUE_IDX]?.trim()
