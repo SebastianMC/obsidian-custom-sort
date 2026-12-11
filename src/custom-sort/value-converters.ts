@@ -34,11 +34,11 @@ export class ValueConverters implements ValueConvertersAPI {
     toIntConverter(v: MDataValueType | undefined) {
         if ('string' === typeof v) {
             const vAsFloat = parseFloat(v)   // We want to accept scientific notation as well: 1e3 => 1000
-            return finiteNumber(vAsFloat) !== undefined ? ~~vAsFloat : undefined
+            return finiteNumber(vAsFloat) !== undefined ? Math.trunc(vAsFloat) : undefined
         }
         if ('number' === typeof v) {
             if (Number.isInteger(v)) return v
-            return finiteNumber(v) !== undefined ? ~~v : undefined
+            return finiteNumber(v) !== undefined ? Math.trunc(v) : undefined
         }
         if ('boolean' === typeof v) {
             return v ? 1 : 0
