@@ -115,6 +115,89 @@ describe('MDataMatcher - exact value matchers - syntax errors', () => {
     })
 })
 
+describe('MDataMatcher - value*() - special characters ) : and \\', () => {
+    it.each([
+        // escaped )
+        ['value(Done \\(2024\\))', 'Done (2024)', true],   // escaping of the ( is optional
+        ['value(Done \\(2024\\))', 'Done \\(2024)', false],
+        ['value(Done (2024\\))', 'Done (2024)', true],
+        ['value(Done (2024\\))', 'Done (2024', false],
+        ['valueS(a\\)b)', 'a)b', true],
+        ['valueE(a\\)b)', 'a)b', true],
+        ['value(\\))', ')', true],
+        ['value(\\)\\))', '))', true],
+
+        // escaped :
+        ['value(10\\:30)', '10:30', true],
+        ['value(10\\:30)', '10\\:30', false],
+        ['valueS(10\\:30)', '10:30', true],
+        ['valueE(10\\:30)', '10:30', true],
+        ['value(a matching\\: b)', 'a matching: b', true],
+
+        // not escaped : is also accepted
+        ['value(10:30)', '10:30', true],
+        ['value(10:30)', '10', false],
+        ['value(:)', ':', true],
+        ['valueS(10:30)', '10:30', true],
+        ['valueE(10:30)', '10:30', true],
+        ['value(10:30\\:15)', '10:30:15', true],
+
+        // in matchers with default value the first not escaped : is the separator
+        ['valueD(10:30:none)', '10', true],
+        ['valueD(10:30:none)', '10:30', false],
+        ['valueD(10\\:30:10:30)', undefined, true],
+        ['valueED(10\\:30:10:30)', undefined, true],
+        ['valueD(10\\:30:none)', '10:30', true],
+        ['valueD(10\\:30:none)', undefined, false],
+        ['valueD(10\\:30:10\\:30)', undefined, true],
+        ['valueD(a\\):a\\))', 'a)', true],
+        ['valueD(a\\):a\\))', undefined, true],
+        ['valueED(10\\:30:10\\:30)', '10:30', true],
+        ['valueED(10\\:30:10\\:30)', undefined, true],
+        ['valueED(\\)\\::\\)\\:)', undefined, true],
+
+        // \ is always an escape character, a literal \ has to be escaped
+        ['value(a\\\\b)', 'a\\b', true],
+        ['value(a\\\\b)', 'a\\\\b', false],
+        ['value(a\\b)', 'ab', true],
+        ['value(a\\b)', 'a\\b', false],
+        ['value(\\\\)', '\\', true],
+        ['value(a\\\\)', 'a\\', true],
+        ['value(a\\\\\\))', 'a\\)', true],
+        ['value(C:\\\\notes\\\\a)', 'C:\\notes\\a', true],
+        ['valueE(a\\\\b)', 'a\\b', true],
+        ['valueD(a\\\\:b)', 'a\\', true],  // the \ is escaped, hence the : is the separator
+        ['valueD(a\\\\:a\\\\)', undefined, true],
+        ['valueED(a\\\\b:a\\\\b)', undefined, true],
+    ])('%s evaluated against %s should give %s', (spec: string, mdv: string|undefined, result: boolean) => {
+        const matcher = tryParseAsMDataMatcherSpec(spec)
+        expect(matcher).toBeDefined()
+        expect(matcher!.m(mdv)).toBe(result)
+        expect(matcher!.remainder).toBe('')
+    })
+    it.each([
+        // the default value is required
+        'valueD(a:)',
+        'valueD(a:  )',
+        'valueD(:)',
+        'valueD(a\\:b)',  // the only : is escaped, hence no default value
+        'valueED(a:)',
+        'valueED(a:  )',
+        'valueED(:)',
+        // missing closing )
+        'value(a\\)',
+        'valueD(a:b\\)',
+    ])('should reject %s', (spec: string) => {
+        expect(tryParseAsMDataMatcherSpec(spec)).toBeUndefined()
+    })
+    it('should treat the text after the not escaped ) as ignored remainder', () => {
+        const matcher = tryParseAsMDataMatcherSpec('value(a\\)b) some comment: (with) special characters')
+        expect(matcher).toBeDefined()
+        expect(matcher!.m('a)b')).toBe(true)
+        expect(matcher!.remainder).toBe('some comment: (with) special characters')
+    })
+})
+
 describe('MDataMatcher - value*() - test-as-specification cases', () => {
     it.each([
         ['value( )', ' ',],
@@ -240,8 +323,8 @@ describe('MDataMatcher - value*() - test-as-specification cases', () => {
         // valeE() and valueED() (string true alphabetical comparison)
         ['valueE()', '', R.MATCH],
         ['valueE()', undefined, R.NO_MATCH],
-        ['valueED(:)', '', R.MATCH],
-        ['valueED(:)', undefined, R.MATCH],
+        ['valueED(:)', '', R.Err.SPEC_SYNTAX],
+        ['valueED(:)', undefined, R.Err.SPEC_SYNTAX],
         ['valueE( )', ' ', R.MATCH],
         ['valueE()', '   ', R.NO_MATCH],
         ['valueE(   )', '', R.NO_MATCH],

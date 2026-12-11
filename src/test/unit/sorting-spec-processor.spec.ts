@@ -3108,6 +3108,39 @@ describe('SortingSpecProcessor error detection and reporting', () => {
 	})
 })
 
+describe('SortingSpecProcessor with-metadata: ... matching:', () => {
+	let processor: SortingSpecProcessor;
+	beforeEach(() => {
+		processor = new SortingSpecProcessor(errorsLogger);
+		errorsLogger.mockReset()
+	});
+	it('should support escaped special characters in the value', () => {
+		const inputTxtArr: Array<string> = [
+			'target-folder: /',
+			'with-metadata: biblio status matching: value(a matching\\: \\(b\\) \\\\c)'
+		]
+		const result = processor.parseSortSpecFromText(inputTxtArr, 'mock-folder', 'custom-name-note.md')
+		const group = result?.sortSpecByPath!['/'].groups[0]
+		expect(group?.type).toBe(CustomSortGroupType.HasMetadataField)
+		expect(group?.withMetadataFieldName).toBe('biblio status')
+		expect(group?.withMetadataMatcher!('a matching: (b) \\c')).toBe(true)
+		expect(group?.withMetadataMatcher!('a')).toBe(false)
+		expect(errorsLogger).not.toHaveBeenCalled()
+	})
+	it.each([
+		'with-metadata: status matching: value(a',
+		'with-metadata: status matching: valueD(a:)',
+		'with-metadata: status matching: valueED(a:)',
+	])('should report error for >%s<', (line: string) => {
+		const result = processor.parseSortSpecFromText(['target-folder: /', line], 'mock-folder', 'custom-name-note.md')
+		expect(result).toBeNull()
+		expect(errorsLogger).toHaveBeenCalledTimes(2)
+		expect(errorsLogger).toHaveBeenNthCalledWith(1,
+			`${ERR_PREFIX} 28:UnrecognizedMetadataValueMatcher unrecognized or malformed metadata value matcher specification ${ERR_SUFFIX_IN_LINE(2)}`)
+		expect(errorsLogger).toHaveBeenNthCalledWith(2, ERR_LINE_TXT(line))
+	})
+})
+
 const txtInputTargetFolderCCC: string = `
 target-folder: CCC
 `

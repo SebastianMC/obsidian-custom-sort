@@ -70,11 +70,17 @@ export interface MDataMatcherParseResult {
     remainder: string
 }
 
-const VALUE_MATCHER_REGEX = /value\(([^)]*)\)/  // 001 === 1
-const STR_VALUE_MATCHER_REGEX = /valueS\(([^)]*)\)/  // 001 === 1
-const VALUE_MATCHER_WITH_DEFAULT_REGEX = /valueD\(([^:]*):([^)]+)\)/  // 001 === 1
-const VALUE_TRUE_ALPHABETIC_MATCHER_REGEX = /valueE\(([^)]*)\)/  // 001 != 1
-const VALUE_TRUE_ALPHABETIC_MATCHER_WITH_DEFAULT_REGEX = /valueED\(([^:]*):([^)]*)\)/  // 001 != 1
+// Inside a text value the \ is always an escape character: \ followed by any character gives that character
+//    The ) and \ have to be escaped: \) and \\ whereas escaping of any other character is optional
+//    The exception is the value followed by a default value, there the first not escaped : is the separator
+//    The default value is required, it can't be empty or blank
+const VALUE_MATCHER_REGEX = /value\(((?:[^)\\]|\\.)*)\)/  // 001 === 1
+const STR_VALUE_MATCHER_REGEX = /valueS\(((?:[^)\\]|\\.)*)\)/  // 001 === 1
+const VALUE_MATCHER_WITH_DEFAULT_REGEX = /valueD\(((?:[^):\\]|\\.)*):(?!\s*\))((?:[^)\\]|\\.)*)\)/  // 001 === 1
+const VALUE_TRUE_ALPHABETIC_MATCHER_REGEX = /valueE\(((?:[^)\\]|\\.)*)\)/  // 001 != 1
+const VALUE_TRUE_ALPHABETIC_MATCHER_WITH_DEFAULT_REGEX = /valueED\(((?:[^):\\]|\\.)*):(?!\s*\))((?:[^)\\]|\\.)*)\)/  // 001 != 1
+
+const unescapeTextValue = (s: string|undefined): string|undefined => s?.replace(/\\(.)/g, '$1')
 
 const INT_VALUE_MATCHER_REGEX = /valueN\(\s*([-+]?\d+(?:E[-+]?\d+)?)\s*\)/i
 const FLOAT_VALUE_MATCHER_REGEX = /valueF\(\s*([-+]?\d+\.\d+(?:E[-+]?\d+)?)\s*\)/i
@@ -84,13 +90,14 @@ function getPlainValueMatcherFnFactory<T extends SNB>(specValueConverter: SpecVa
     return (specsMatch: RegExpMatchArray, compareFn: CompareFn<SorNorB<T>>): MDataMatcher|undefined => {
         const EXACT_VALUE_IDX = 1 // Related to the spec regexp
         const DEFAULT_MDATA_VALUE_FOR_EMPTY_VALUE_IDX = 2 // Related to the spec regexp
-        const expectedValueString: string|undefined = specsMatch[EXACT_VALUE_IDX] // Intentionally not trimming here - string matchers support spaces
+        const expectedValueString: string|undefined = unescapeTextValue(specsMatch[EXACT_VALUE_IDX]) // Intentionally not trimming here - string matchers support spaces
         const expectedValue: SorNorB<T>|undefined = specValueConverter(expectedValueString)
         if (expectedValue===undefined) {
             return undefined  // syntax error in expected value in spec
         }
+        const defaultMDataValue: string|undefined = unescapeTextValue(specsMatch[DEFAULT_MDATA_VALUE_FOR_EMPTY_VALUE_IDX])?.trim()
         return (mdataValue: MDataValueType | undefined): boolean => {
-            const mdvToUse = mdataValue !== undefined ? mdataValue : specsMatch[DEFAULT_MDATA_VALUE_FOR_EMPTY_VALUE_IDX]?.trim()
+            const mdvToUse = mdataValue !== undefined ? mdataValue : defaultMDataValue
             const mdv = mdvConverter(mdvToUse)
             if (mdv === undefined) {
                 return false // empty metadata value does not match any expected value
