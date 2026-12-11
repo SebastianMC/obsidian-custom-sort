@@ -27,7 +27,7 @@ export interface MDataMatcherFactory<T extends SNB> {
 }
 
 interface ValueMatcherSpec<T extends SNB> {
-    specPattern: string|RegExp,
+    specPattern: RegExp,
     valueMatcherFnFactory: MDataMatcherFactory<SorNorB<T>>
     compareFn: CompareFn<SorNorB<T>>
     //mdvConterter: MDVConverter<SorNorB<T>>
@@ -70,22 +70,27 @@ export interface MDataMatcherParseResult {
     remainder: string
 }
 
+// A matcher has to be the only content of the spec, only whitespaces are allowed before and after it
+//    No remaining text is allowed, also no comments. A comment can be put in a separate line, above the spec
+
 // Inside a text value the \ is always an escape character: \ followed by any character gives that character
 //    The ) and \ have to be escaped: \) and \\ whereas escaping of any other character is optional
 //    The exception is the value followed by a default value, there the first not escaped : is the separator
 //    The default value is required, it can't be empty or blank
-const VALUE_MATCHER_REGEX = /value\(((?:[^)\\]|\\.)*)\)/  // 001 === 1
-const STR_VALUE_MATCHER_REGEX = /valueS\(((?:[^)\\]|\\.)*)\)/  // 001 === 1
-const VALUE_MATCHER_WITH_DEFAULT_REGEX = /valueD\(((?:[^):\\]|\\.)*):(?!\s*\))((?:[^)\\]|\\.)*)\)/  // 001 === 1
-const VALUE_TRUE_ALPHABETIC_MATCHER_REGEX = /valueE\(((?:[^)\\]|\\.)*)\)/  // 001 != 1
-const VALUE_TRUE_ALPHABETIC_MATCHER_WITH_DEFAULT_REGEX = /valueED\(((?:[^):\\]|\\.)*):(?!\s*\))((?:[^)\\]|\\.)*)\)/  // 001 != 1
+const VALUE_MATCHER_REGEX = /^\s*value\(((?:[^)\\]|\\.)*)\)\s*$/  // 001 === 1
+const STR_VALUE_MATCHER_REGEX = /^\s*valueS\(((?:[^)\\]|\\.)*)\)\s*$/  // 001 === 1
+const VALUE_MATCHER_WITH_DEFAULT_REGEX = /^\s*valueD\(((?:[^):\\]|\\.)*):(?!\s*\))((?:[^)\\]|\\.)*)\)\s*$/  // 001 === 1
+const VALUE_TRUE_ALPHABETIC_MATCHER_REGEX = /^\s*valueE\(((?:[^)\\]|\\.)*)\)\s*$/  // 001 != 1
+const VALUE_TRUE_ALPHABETIC_MATCHER_WITH_DEFAULT_REGEX = /^\s*valueED\(((?:[^):\\]|\\.)*):(?!\s*\))((?:[^)\\]|\\.)*)\)\s*$/  // 001 != 1
 
 const unescapeTextValue = (s: string|undefined): string|undefined => s?.replace(/\\(.)/g, '$1')
 
 // The names of matchers are case-sensitive, the numeric and boolean values are not (1e3 and 1E3, true and True)
-const INT_VALUE_MATCHER_REGEX = /valueN\(\s*([-+]?\d+(?:[eE][-+]?\d+)?)\s*\)/
-const FLOAT_VALUE_MATCHER_REGEX = /valueF\(\s*([-+]?\d+\.\d+(?:[eE][-+]?\d+)?)\s*\)/
-const BOOL_VALUE_MATCHER_REGEX = /valueB\(\s*([tT][rR][uU][eE]|[fF][aA][lL][sS][eE]|[yY][eE][sS]|[nN][oO]|\d)\s*\)/  // for \d only 0 or 1 are accepted, intentionally \d spec here
+const INT_VALUE_MATCHER_REGEX = /^\s*valueN\(\s*([-+]?\d+(?:[eE][-+]?\d+)?)\s*\)\s*$/
+const FLOAT_VALUE_MATCHER_REGEX = /^\s*valueF\(\s*([-+]?\d+\.\d+(?:[eE][-+]?\d+)?)\s*\)\s*$/
+const BOOL_VALUE_MATCHER_REGEX = /^\s*valueB\(\s*([tT][rR][uU][eE]|[fF][aA][lL][sS][eE]|[yY][eE][sS]|[nN][oO]|\d)\s*\)\s*$/  // for \d only 0 or 1 are accepted, intentionally \d spec here
+
+const ANY_VALUE_MATCHER_REGEX = /^\s*any-value\s*$/
 
 function getPlainValueMatcherFnFactory<T extends SNB>(specValueConverter: SpecValueConverter<SorNorB<T>>, mdvConverter: MDVConverter<SorNorB<T>>): MDataMatcherFactory<T> {
     return (specsMatch: RegExpMatchArray, compareFn: CompareFn<SorNorB<T>>): MDataMatcher|undefined => {
@@ -199,7 +204,7 @@ function getValueMatchers(vc?: ValueConverters) {
                 mdvConterter:
                 unitTestsId: 'rangeF'
             },*/ {
-            specPattern: 'any-value',  // Artificially added for testing purposes
+            specPattern: ANY_VALUE_MATCHER_REGEX,  // Artificially added for testing purposes
             valueMatcherFnFactory: () => (mdataValue: MDataValueType|undefined) => mdataValue !== undefined, // any value, yet a value is required
             compareFn: (a, b) => 0, // Not used
             unitTestsId: 'any-value-explicit'
@@ -210,21 +215,13 @@ function getValueMatchers(vc?: ValueConverters) {
 export const tryParseAsMDataMatcherSpec = (s: string): MDataMatcherParseResult|undefined => {
     // Simplistic initial implementation of the idea, not closing the way to more complex implementations
     for (const matcherSpec of getValueMatchers()) {
-        if ('string' === typeof matcherSpec.specPattern && s.trim().startsWith(matcherSpec.specPattern)) {
-            const mdMatcher: MDataMatcher|undefined = matcherSpec.valueMatcherFnFactory(matcherSpec.specPattern, matcherSpec.compareFn)
+        const match = s.match(matcherSpec.specPattern)
+        if (match) {
+            const mdMatcher: MDataMatcher|undefined = matcherSpec.valueMatcherFnFactory(match, matcherSpec.compareFn)
             return mdMatcher ? {
                 m: mdMatcher,
-                remainder: s.substring(matcherSpec.specPattern.length).trim()
+                remainder: s.substring(match[0].length).trim()
             } : undefined
-        } else { // regexp
-            const match = s.match(matcherSpec.specPattern)
-            if (match) {
-                const mdMatcher: MDataMatcher|undefined = matcherSpec.valueMatcherFnFactory(match, matcherSpec.compareFn)
-                return mdMatcher ? {
-                    m: mdMatcher,
-                    remainder: s.substring(match[0].length).trim()
-                } : undefined
-            }
         }
     }
     return undefined

@@ -51,12 +51,9 @@ describe('MDataMatcher - exact value matchers', () => {
         expect(result!.m('')).toBe(false)
         expect(result!.remainder).toBe('')
     })
-    it('value(...) should correctly parse plain value matcher and do the matching - syntax with spaces and remainder', () => {
+    it('value(...) should reject the syntax with spaces and remainder', () => {
         const result = tryParseAsMDataMatcherSpec('value(  test Value   )   some remainder')
-        expect(result).toBeDefined()
-        expect(result!.m('test Value')).toBe(true)
-        expect(result!.m('otherValue')).toBe(false)
-        expect(result!.remainder).toBe('some remainder')
+        expect(result).toBeUndefined()
     })
     it('value(...) should correctly parse plain value matcher and do the matching - numbers', () => {
         const matcher = tryParseAsMDataMatcherSpec('value(123.01)')
@@ -190,11 +187,74 @@ describe('MDataMatcher - value*() - special characters ) : and \\', () => {
     ])('should reject %s', (spec: string) => {
         expect(tryParseAsMDataMatcherSpec(spec)).toBeUndefined()
     })
-    it('should treat the text after the not escaped ) as ignored remainder', () => {
-        const matcher = tryParseAsMDataMatcherSpec('value(a\\)b) some comment: (with) special characters')
+    it('should reject the text after the not escaped )', () => {
+        expect(tryParseAsMDataMatcherSpec('value(a\\)b) some text: (with) special characters')).toBeUndefined()
+    })
+})
+
+describe('MDataMatcher - text before and after the matcher', () => {
+    it.each([
+        // other matcher being a part of the value
+        ['valueE(see value(b\\))', 'see value(b)', true, ''],
+        ['valueE(see value(b\\))', 'b)', false, ''],
+        ['valueD(value(x\\):y)', 'value(x)', true, ''],
+        ['valueD(value(x\\):y)', 'x):y', false, ''],
+        ['value(any-value)', 'a', false, ''],
+
+        // whitespaces
+        ['   value(a)', 'a', true, ''],
+        ['   any-value   ', 'a', true, ''],
+        ['\tvalue(a)\t', 'a', true, ''],
+        ['valueD(a:b)   ', 'a', true, ''],
+    ])('%s evaluated against %s should give %s and the remainder >%s<', (spec: string, mdv: any, result: boolean, remainder: string) => {
+        const matcher = tryParseAsMDataMatcherSpec(spec)
         expect(matcher).toBeDefined()
-        expect(matcher!.m('a)b')).toBe(true)
-        expect(matcher!.remainder).toBe('some comment: (with) special characters')
+        expect(matcher!.m(mdv)).toBe(result)
+        expect(matcher!.remainder).toBe(remainder)
+    })
+    it.each([
+        // text before the matcher
+        'notvalue(a)',
+        'not value(a)',
+        '"value(a)"',
+        '(value(a))',
+        '- value(a)',
+        'not any-value',
+        'not valueN(5)',
+
+        // malformed matcher followed by a correct one
+        'valueX(a) then value(b)',
+        'valueX(a) any-value',
+        'valueN(5.5) or value(a)',
+
+        // any text after the matcher, comments included
+        'valueN(5) // was value(a)',
+        'valueE(01) instead of value(1)',
+        'value(a) value(b)',
+        'value(a) any-value',
+        'any-value value(a)',
+        'value(a)\tcomment',
+        'value(a) //',
+        'value(a) some remainder',
+        'valueD(a:b) c',
+        'valueN(5) b',
+        'valueB(true) b',
+
+        // no whitespace after the matcher
+        'any-values',
+        'any-value(a)',
+        'value(a)b',
+        'value(a))',
+        'value(a)//comment',
+        'valueS(a)b',
+        'valueE(a)b',
+        'valueD(a:b)c',
+        'valueED(a:b)c',
+        'valueN(5)b',
+        'valueF(5.0)b',
+        'valueB(true)b',
+    ])('should reject %s', (spec: string) => {
+        expect(tryParseAsMDataMatcherSpec(spec)).toBeUndefined()
     })
 })
 
@@ -418,11 +478,8 @@ describe('MDataMatcher - value*() - test-as-specification cases', () => {
         }
     })
 
-    it('value()) - closing parenthesis is not part of value, it is the ignored remainder', () => {
-        const matcher = tryParseAsMDataMatcherSpec('value())')
-        expect(matcher).toBeDefined()
-        expect(matcher!.remainder).toBe(')')
-        expect(matcher!.m('')).toBeTruthy()
+    it('value()) - closing parenthesis is not part of value and a whitespace is required after the matcher', () => {
+        expect(tryParseAsMDataMatcherSpec('value())')).toBeUndefined()
     })
 
 
