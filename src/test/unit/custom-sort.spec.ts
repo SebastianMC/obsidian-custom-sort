@@ -43,6 +43,12 @@ import {
 	ObsidianIconFolderPlugin_Data
 } from "../../utils/ObsidianIconFolderPluginSignature";
 import {
+	tryParseAsMDataMatcherSpec
+} from "../../custom-sort/mdata-matchers";
+import {
+	CustomSortPluginAPI
+} from "../../custom-sort-plugin";
+import {
 	MOCK_TIMESTAMP,
 	mockTFile,
 	mockTFolder,
@@ -934,6 +940,125 @@ describe('determineSortingGroup', () => {
 				path: 'References',
 				folder: folder
 			} as FolderItemForSorting);
+		})
+	})
+	describe('CustomSortGroupType.HasMetadataField with value matcher', () => {
+		const FIELD = 'status'
+		const MATCHED = 0
+		const NOT_MATCHED = 1  // The lastIdx+1, group not determined
+
+		const FILE_PATH = 'Some parent folder/References.md'
+		const FOLDER_NOTE_PATH = 'References/References.md'
+		const INDEX_NOTE_PATH = 'References/index.md'
+
+		type Frontmatter = { [key: string]: any }
+		type NotesFrontmatter = { [path: string]: Frontmatter | undefined }
+
+		const sortSpecFor = (matcherSpec?: string): CustomSortSpec => ({
+			targetFoldersPaths: ['/'],
+			groups: [{
+				type: CustomSortGroupType.HasMetadataField,
+				withMetadataFieldName: FIELD,
+				withMetadataMatcher: matcherSpec ? tryParseAsMDataMatcherSpec(matcherSpec)!.m : undefined
+			}]
+		})
+		// A path absent in notes => no such note, undefined frontmatter => a note w/o any properties
+		const ctxFor = (notes: NotesFrontmatter, indexNoteBasename?: string): ProcessingContext => ({
+			_mCache: {
+				getCache: (path: string): CachedMetadata | null => {
+					if (!(path in notes)) return null
+					const frontmatter = notes[path]
+					return frontmatter ? { frontmatter: { ...frontmatter, position: MockedLoc } } : {}
+				}
+			} as MetadataCache,
+			plugin: {
+				indexNoteBasename: () => indexNoteBasename
+			} as CustomSortPluginAPI
+		})
+		const groupIdxOfFile = (matcherSpec: string | undefined, notes: NotesFrontmatter) =>
+			determineSortingGroup(mockTFile('References', 'md'), sortSpecFor(matcherSpec), ctxFor(notes)).groupIdx
+		const groupIdxOfFolder = (matcherSpec: string | undefined, notes: NotesFrontmatter, indexNoteBasename?: string) =>
+			determineSortingGroup(mockTFolder('References'), sortSpecFor(matcherSpec), ctxFor(notes, indexNoteBasename)).groupIdx
+
+		it.each([
+			['value(unread)', 'unread', MATCHED],
+			['value(unread)', 'reading', NOT_MATCHED],
+
+			// 0, false and '' are regular values
+			['value(0)', 0, MATCHED],
+			['valueN(0)', 0, MATCHED],
+			['valueF(0.0)', 0, MATCHED],
+			['valueB(0)', 0, MATCHED],
+			['valueN(1)', 0, NOT_MATCHED],
+			['value(false)', false, MATCHED],
+			['valueB(false)', false, MATCHED],
+			['valueB(true)', false, NOT_MATCHED],
+			['value()', '', MATCHED],
+			['valueE()', '', MATCHED],
+			['value(unread)', '', NOT_MATCHED],
+			['any-value', 0, MATCHED],
+			['any-value', false, MATCHED],
+			['any-value', '', MATCHED],
+
+			// ... and they are not replaced with the default
+			['valueD(unread:unread)', 0, NOT_MATCHED],
+			['valueD(unread:unread)', false, NOT_MATCHED],
+			['valueD(unread:unread)', '', NOT_MATCHED],
+			['valueED(unread:unread)', '', NOT_MATCHED],
+			['valueD(unread:reading)', 'unread', MATCHED],
+			['valueD(unread:unread)', 'reading', NOT_MATCHED],
+		])('%s and file with metadata value >%s< should give group idx %s', (matcherSpec: string, value: any, groupIdx: number) => {
+			expect(groupIdxOfFile(matcherSpec, {[FILE_PATH]: {[FIELD]: value}})).toBe(groupIdx)
+		})
+
+		describe.each<[string, NotesFrontmatter]>([
+			['empty field', {[FILE_PATH]: {[FIELD]: null}}],
+			['missing field', {[FILE_PATH]: {other: 'unread'}}],
+			['note without any properties', {[FILE_PATH]: undefined}],
+			['no metadata cache entry (e.g. an image)', {}],
+		])('file with %s', (_: string, notes: NotesFrontmatter) => {
+			it.each([
+				['value(unread)', NOT_MATCHED],
+				['value()', NOT_MATCHED],
+				['valueE()', NOT_MATCHED],
+				['valueN(0)', NOT_MATCHED],
+				['valueN(5)', NOT_MATCHED],
+				['valueF(0.0)', NOT_MATCHED],
+				['valueB(false)', NOT_MATCHED],
+				['any-value', NOT_MATCHED],
+				['valueD(unread:unread)', MATCHED],
+				['valueD(unread:reading)', NOT_MATCHED],
+				['valueED(unread:unread)', MATCHED],
+				['valueED(unread:reading)', NOT_MATCHED],
+			])('%s should give group idx %s', (matcherSpec: string, groupIdx: number) => {
+				expect(groupIdxOfFile(matcherSpec, notes)).toBe(groupIdx)
+			})
+		})
+
+		it.each<[string, NotesFrontmatter, string | undefined, string, number]>([
+			['folder note only', {[FOLDER_NOTE_PATH]: {[FIELD]: 'unread'}}, undefined, 'value(unread)', MATCHED],
+			['folder note, index note configured but absent', {[FOLDER_NOTE_PATH]: {[FIELD]: 'unread'}}, 'index', 'value(unread)', MATCHED],
+			['folder note, index note w/o the field', {[FOLDER_NOTE_PATH]: {[FIELD]: 'unread'}, [INDEX_NOTE_PATH]: {other: 'a'}}, 'index', 'value(unread)', MATCHED],
+			['folder note, index note with empty field', {[FOLDER_NOTE_PATH]: {[FIELD]: 'unread'}, [INDEX_NOTE_PATH]: {[FIELD]: null}}, 'index', 'value(unread)', MATCHED],
+			['index note only', {[INDEX_NOTE_PATH]: {[FIELD]: 'unread'}}, 'index', 'value(unread)', MATCHED],
+			['both, index note value matches', {[FOLDER_NOTE_PATH]: {[FIELD]: 'reading'}, [INDEX_NOTE_PATH]: {[FIELD]: 'unread'}}, 'index', 'value(unread)', MATCHED],
+			['both, only folder note value matches', {[FOLDER_NOTE_PATH]: {[FIELD]: 'unread'}, [INDEX_NOTE_PATH]: {[FIELD]: 'reading'}}, 'index', 'value(unread)', NOT_MATCHED],
+			['both, false in index note has the priority', {[FOLDER_NOTE_PATH]: {[FIELD]: true}, [INDEX_NOTE_PATH]: {[FIELD]: false}}, 'index', 'valueB(false)', MATCHED],
+			['neither, no default', {}, 'index', 'value(unread)', NOT_MATCHED],
+			['neither, default applies', {}, 'index', 'valueD(unread:unread)', MATCHED],
+			['neither and no index note configured, default applies', {}, undefined, 'valueD(unread:unread)', MATCHED],
+		])('folder: %s', (_: string, notes: NotesFrontmatter, indexNoteBasename: string | undefined, matcherSpec: string, groupIdx: number) => {
+			expect(groupIdxOfFolder(matcherSpec, notes, indexNoteBasename)).toBe(groupIdx)
+		})
+
+		it('without matcher only the presence of the field should matter', () => {
+			expect(groupIdxOfFile(undefined, {[FILE_PATH]: {[FIELD]: null}})).toBe(MATCHED)
+			expect(groupIdxOfFile(undefined, {[FILE_PATH]: {[FIELD]: false}})).toBe(MATCHED)
+			expect(groupIdxOfFile(undefined, {[FILE_PATH]: {other: 'a'}})).toBe(NOT_MATCHED)
+			expect(groupIdxOfFile(undefined, {})).toBe(NOT_MATCHED)
+			expect(groupIdxOfFolder(undefined, {[FOLDER_NOTE_PATH]: {[FIELD]: null}}, 'index')).toBe(MATCHED)
+			expect(groupIdxOfFolder(undefined, {[INDEX_NOTE_PATH]: {[FIELD]: null}}, 'index')).toBe(MATCHED)
+			expect(groupIdxOfFolder(undefined, {}, 'index')).toBe(NOT_MATCHED)
 		})
 	})
 	describe('CustomSortGroupType.BookmarkedOnly', () => {

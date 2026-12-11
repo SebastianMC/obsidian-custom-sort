@@ -76,7 +76,7 @@ const VALUE_MATCHER_WITH_DEFAULT_REGEX = /valueD\(([^:]*):([^)]+)\)/  // 001 ===
 const VALUE_TRUE_ALPHABETIC_MATCHER_REGEX = /valueE\(([^)]*)\)/  // 001 != 1
 const VALUE_TRUE_ALPHABETIC_MATCHER_WITH_DEFAULT_REGEX = /valueED\(([^:]*):([^)]*)\)/  // 001 != 1
 
-const INT_VALUE_MATCHER_REGEX = /valueN\((\s*([-+]?\d+(?:E[-+]?\d+)?)\s*)\)/i
+const INT_VALUE_MATCHER_REGEX = /valueN\(\s*([-+]?\d+(?:E[-+]?\d+)?)\s*\)/i
 const FLOAT_VALUE_MATCHER_REGEX = /valueF\(\s*([-+]?\d+\.\d+(?:E[-+]?\d+)?)\s*\)/i
 const BOOL_VALUE_MATCHER_REGEX = /valueB\(\s*(true|false|yes|no|\d)\s*\)/i  // for \d only 0 or 1 are accepted, intentionally \d spec here
 
@@ -196,7 +196,7 @@ function getValueMatchers(vc?: ValueConverters) {
                 unitTestsId: 'rangeF'
             },*/ {
             specPattern: 'any-value',  // Artificially added for testing purposes
-            valueMatcherFnFactory: () => (s: any) => true,
+            valueMatcherFnFactory: () => (mdataValue: MDataValueType|undefined) => mdataValue !== undefined, // any value, yet a value is required
             compareFn: (a, b) => 0, // Not used
             unitTestsId: 'any-value-explicit'
         }
