@@ -198,6 +198,39 @@ describe('MDataMatcher - value*() - special characters ) : and \\', () => {
     })
 })
 
+describe('MDataMatcher - value*() - case sensitivity', () => {
+    it.each([
+        'Value(a)',
+        'VALUE(a)',
+        'values(a)',
+        'valuee(a)',
+        'valued(a:b)',
+        'valueed(a:b)',
+        'valueeD(a:b)',
+        'valuen(5)',
+        'ValueN(5)',
+        'valuef(5.0)',
+        'valueb(true)',
+        'VALUEB(true)',
+    ])('should reject the incorrect case of matcher name in %s', (spec: string) => {
+        expect(tryParseAsMDataMatcherSpec(spec)).toBeUndefined()
+    })
+    it.each([
+        ['valueN(1e3)', 1000],
+        ['valueN(1E3)', 1000],
+        ['valueF(1.0e3)', 1000],
+        ['valueF(1.0E3)', 1000],
+        ['valueB(TRUE)', true],
+        ['valueB(faLSe)', false],
+        ['valueB(Yes)', true],
+        ['valueB(nO)', false],
+    ])('should accept any case of the value in %s', (spec: string, mdv: any) => {
+        const matcher = tryParseAsMDataMatcherSpec(spec)
+        expect(matcher).toBeDefined()
+        expect(matcher!.m(mdv)).toBe(true)
+    })
+})
+
 describe('MDataMatcher - value*() - test-as-specification cases', () => {
     it.each([
         ['value( )', ' ',],

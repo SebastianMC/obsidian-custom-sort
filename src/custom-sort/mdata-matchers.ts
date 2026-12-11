@@ -82,9 +82,10 @@ const VALUE_TRUE_ALPHABETIC_MATCHER_WITH_DEFAULT_REGEX = /valueED\(((?:[^):\\]|\
 
 const unescapeTextValue = (s: string|undefined): string|undefined => s?.replace(/\\(.)/g, '$1')
 
-const INT_VALUE_MATCHER_REGEX = /valueN\(\s*([-+]?\d+(?:E[-+]?\d+)?)\s*\)/i
-const FLOAT_VALUE_MATCHER_REGEX = /valueF\(\s*([-+]?\d+\.\d+(?:E[-+]?\d+)?)\s*\)/i
-const BOOL_VALUE_MATCHER_REGEX = /valueB\(\s*(true|false|yes|no|\d)\s*\)/i  // for \d only 0 or 1 are accepted, intentionally \d spec here
+// The names of matchers are case-sensitive, the numeric and boolean values are not (1e3 and 1E3, true and True)
+const INT_VALUE_MATCHER_REGEX = /valueN\(\s*([-+]?\d+(?:[eE][-+]?\d+)?)\s*\)/
+const FLOAT_VALUE_MATCHER_REGEX = /valueF\(\s*([-+]?\d+\.\d+(?:[eE][-+]?\d+)?)\s*\)/
+const BOOL_VALUE_MATCHER_REGEX = /valueB\(\s*([tT][rR][uU][eE]|[fF][aA][lL][sS][eE]|[yY][eE][sS]|[nN][oO]|\d)\s*\)/  // for \d only 0 or 1 are accepted, intentionally \d spec here
 
 function getPlainValueMatcherFnFactory<T extends SNB>(specValueConverter: SpecValueConverter<SorNorB<T>>, mdvConverter: MDVConverter<SorNorB<T>>): MDataMatcherFactory<T> {
     return (specsMatch: RegExpMatchArray, compareFn: CompareFn<SorNorB<T>>): MDataMatcher|undefined => {
