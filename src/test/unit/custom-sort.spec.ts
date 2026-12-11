@@ -1000,7 +1000,29 @@ describe('determineSortingGroup', () => {
 			['any-value', false, MATCHED],
 			['any-value', '', MATCHED],
 
-			// ... and they are not replaced with the default
+			// valueN() - decimals in metadata are cut off towards zero
+			['valueN(5)', 5, MATCHED],
+			['valueN(5)', 5.7, MATCHED],
+			['valueN(5)', '5.7', MATCHED],
+			['valueN(5)', 6, NOT_MATCHED],
+			['valueN(5)', 4.9, NOT_MATCHED],
+			['valueN(-5)', -5.7, MATCHED],
+			['valueN(-5)', -6, NOT_MATCHED],
+			['valueN(0)', 0.9, MATCHED],
+			['valueN(0)', -0.9, MATCHED],
+			['valueN(0)', 1, NOT_MATCHED],
+			['valueN(3000000000)', 3000000000, MATCHED],
+			['valueN(3000000000)', '3000000000', MATCHED],
+			['valueN(-3000000000)', -3000000000, MATCHED],
+			['valueN(3000000000)', 3000000001, NOT_MATCHED],
+			['valueN(20250217123000)', 20250217123000, MATCHED],
+
+			// valueF() - exact comparison
+			['valueF(5.7)', 5.7, MATCHED],
+			['valueF(5.0)', 5, MATCHED],
+			['valueF(5.0)', 5.7, NOT_MATCHED],
+
+			// 0, false and '' are not replaced with the default
 			['valueD(unread:unread)', 0, NOT_MATCHED],
 			['valueD(unread:unread)', false, NOT_MATCHED],
 			['valueD(unread:unread)', '', NOT_MATCHED],
