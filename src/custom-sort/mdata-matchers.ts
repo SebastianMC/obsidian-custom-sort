@@ -1,16 +1,12 @@
-import {
-    getNormalizedDate_NormalizerFn_for
-} from "./matchers";
-import {NormalizerFn} from "./custom-sort-types";
 import {CollatorCompare, CollatorTrueAlphabeticalCompare} from "./custom-sort";
 import {
+    MDataValueType,
     SNB,
     MDVConverter,
     SpecValueConverter,
     ValueConverters
 } from "./value-converters";
 
-type MDataValueType = string|number|boolean|Array<any>
 export interface MDataMatcher {
     (mdataValue: MDataValueType|undefined): boolean
 }
@@ -19,23 +15,18 @@ export type SorNorB<T = SNB> = T extends number ? number : (T extends string ? s
 export type CompareFn<T = SNB> = (a: T, b: T) => number
 
 export interface MDataMatcherFactory<T extends SNB> {
-    (specsMatch: string|RegExpMatchArray,
-     compareFn: CompareFn<SorNorB<T>>,
-     //mdvConverter: MDVConverter<SorNorB<T>>,
-     //typeRepresentative: SorNorB<T>
-     ): MDataMatcher|undefined
+    (specsMatch: RegExpMatchArray, compareFn: CompareFn<SorNorB<T>>): MDataMatcher|undefined
 }
 
 interface ValueMatcherSpec<T extends SNB> {
     specPattern: RegExp,
     valueMatcherFnFactory: MDataMatcherFactory<SorNorB<T>>
     compareFn: CompareFn<SorNorB<T>>
-    //mdvConterter: MDVConverter<SorNorB<T>>
     unitTestsId: string
 }
 
 // Syntax sugar to enforce TS type checking on matchers configurations
-function newStingValueMatcherSpec(vc: ValueConverters, unitTestId: string, regex: RegExp, trueAlphabetical?: boolean): ValueMatcherSpec<string> {
+function newStringValueMatcherSpec(vc: ValueConverters, unitTestId: string, regex: RegExp, trueAlphabetical?: boolean): ValueMatcherSpec<string> {
     return {
         specPattern: regex,
         valueMatcherFnFactory: getPlainValueMatcherFnFactory<string>(vc.specToStringConverter.bind(vc), vc.toStringConverter.bind(vc)),
@@ -87,9 +78,17 @@ function newNumberRangeMatcherSpec(vc: ValueConverters, unitTestId: string, rege
     }
 }
 
+function newNotEmptyValueMatcherSpec(unitTestId: string, regex: RegExp): ValueMatcherSpec<string> {
+    return {
+        specPattern: regex,
+        valueMatcherFnFactory: () => isNotEmptyValue,
+        compareFn: CollatorCompare, // Not used
+        unitTestsId: unitTestId
+    }
+}
+
 export interface MDataMatcherParseResult {
     m: MDataMatcher
-    remainder: string
 }
 
 // A matcher has to be the only content of the spec, only whitespaces are allowed before and after it
@@ -112,7 +111,17 @@ const INT_VALUE_MATCHER_REGEX = /^\s*valueN\(\s*([-+]?\d+(?:[eE][-+]?\d+)?)\s*\)
 const FLOAT_VALUE_MATCHER_REGEX = /^\s*valueF\(\s*([-+]?\d+\.\d+(?:[eE][-+]?\d+)?)\s*\)\s*$/
 const BOOL_VALUE_MATCHER_REGEX = /^\s*valueB\(\s*([tT][rR][uU][eE]|[fF][aA][lL][sS][eE]|[yY][eE][sS]|[nN][oO]|\d)\s*\)\s*$/  // for \d only 0 or 1 are accepted, intentionally \d spec here
 
-const ANY_VALUE_MATCHER_REGEX = /^\s*any-value\s*$/
+// The metadata field is present and has a not empty value
+//    Empty are: no value at all (e.g. 'status:'), an empty string and an empty list
+//    Not empty are e.g. 0, false and a string containing only whitespaces
+const NOT_EMPTY_VALUE_MATCHER_REGEX = /^\s*not-empty-value\s*$/
+
+const isNotEmptyValue = (mdataValue: MDataValueType|undefined): boolean => {
+    if (mdataValue === undefined) return false
+    if ('string' === typeof mdataValue) return mdataValue !== ''
+    if (Array.isArray(mdataValue)) return mdataValue.length > 0
+    return true
+}
 
 function getPlainValueMatcherFnFactory<T extends SNB>(specValueConverter: SpecValueConverter<SorNorB<T>>, mdvConverter: MDVConverter<SorNorB<T>>): MDataMatcherFactory<T> {
     return (specsMatch: RegExpMatchArray, compareFn: CompareFn<SorNorB<T>>): MDataMatcher|undefined => {
@@ -214,11 +223,11 @@ const valueConverters = new ValueConverters()
 // Dependency injection of valueConverters for unit testing purposes
 function getValueMatchers(vc?: ValueConverters) {
     return valueMatchersCache ??=  [
-        newStingValueMatcherSpec(vc ?? valueConverters, 'value', VALUE_MATCHER_REGEX),
-        newStingValueMatcherSpec(vc ?? valueConverters, 'valueS', STR_VALUE_MATCHER_REGEX),
-        newStingValueMatcherSpec(vc ?? valueConverters, 'valueD', VALUE_MATCHER_WITH_DEFAULT_REGEX),
-        newStingValueMatcherSpec(vc ?? valueConverters, 'valueE', VALUE_TRUE_ALPHABETIC_MATCHER_REGEX, true),
-        newStingValueMatcherSpec(vc ?? valueConverters, 'valueED', VALUE_TRUE_ALPHABETIC_MATCHER_WITH_DEFAULT_REGEX, true),
+        newStringValueMatcherSpec(vc ?? valueConverters, 'value', VALUE_MATCHER_REGEX),
+        newStringValueMatcherSpec(vc ?? valueConverters, 'valueS', STR_VALUE_MATCHER_REGEX),
+        newStringValueMatcherSpec(vc ?? valueConverters, 'valueD', VALUE_MATCHER_WITH_DEFAULT_REGEX),
+        newStringValueMatcherSpec(vc ?? valueConverters, 'valueE', VALUE_TRUE_ALPHABETIC_MATCHER_REGEX, true),
+        newStringValueMatcherSpec(vc ?? valueConverters, 'valueED', VALUE_TRUE_ALPHABETIC_MATCHER_WITH_DEFAULT_REGEX, true),
         newNumberValueMatcherSpec(vc ?? valueConverters, 'valueN', INT_VALUE_MATCHER_REGEX, 1 /* type representative */),
         newNumberValueMatcherSpec(vc ?? valueConverters, 'valueF', FLOAT_VALUE_MATCHER_REGEX, 1.1 /* type representative */),
         newBooleanValueMatcherSpec(vc ?? valueConverters, 'valueB', BOOL_VALUE_MATCHER_REGEX),
@@ -227,12 +236,7 @@ function getValueMatchers(vc?: ValueConverters) {
         newStringRangeMatcherSpec(vc ?? valueConverters, 'rangeE', RANGE_TRUE_ALPHABETIC_MATCHER_REGEX, true),
         newNumberRangeMatcherSpec(vc ?? valueConverters, 'rangeN', RANGE_NUMERIC_MATCHER_REGEX_INT, 1 /* type representative */),
         newNumberRangeMatcherSpec(vc ?? valueConverters, 'rangeF', RANGE_NUMERIC_MATCHER_REGEX_FLOAT, 1.1 /* type representative */),
-        {
-            specPattern: ANY_VALUE_MATCHER_REGEX,  // Artificially added for testing purposes
-            valueMatcherFnFactory: () => (mdataValue: MDataValueType|undefined) => mdataValue !== undefined, // any value, yet a value is required
-            compareFn: (a, b) => 0, // Not used
-            unitTestsId: 'any-value-explicit'
-        }
+        newNotEmptyValueMatcherSpec('not-empty-value', NOT_EMPTY_VALUE_MATCHER_REGEX),
     ]
 }
 
@@ -242,10 +246,7 @@ export const tryParseAsMDataMatcherSpec = (s: string): MDataMatcherParseResult|u
         const match = s.match(matcherSpec.specPattern)
         if (match) {
             const mdMatcher: MDataMatcher|undefined = matcherSpec.valueMatcherFnFactory(match, matcherSpec.compareFn)
-            return mdMatcher ? {
-                m: mdMatcher,
-                remainder: s.substring(match[0].length).trim()
-            } : undefined
+            return mdMatcher ? { m: mdMatcher } : undefined
         }
     }
     return undefined
@@ -267,7 +268,7 @@ export const _unitTests = {
             matcherFn_rangeE: valueMatchers.find((it) => it.unitTestsId === 'rangeE'),
             matcherFn_rangeN: valueMatchers.find((it) => it.unitTestsId === 'rangeN'),
             matcherFn_rangeF: valueMatchers.find((it) => it.unitTestsId === 'rangeF'),
-            matcherFn_anyValue: valueMatchers.find((it) => it.unitTestsId === 'any-value-explicit'),
+            matcherFn_notEmptyValue: valueMatchers.find((it) => it.unitTestsId === 'not-empty-value'),
         }
     }
 }

@@ -996,9 +996,6 @@ describe('determineSortingGroup', () => {
 			['value()', '', MATCHED],
 			['valueE()', '', MATCHED],
 			['value(unread)', '', NOT_MATCHED],
-			['any-value', 0, MATCHED],
-			['any-value', false, MATCHED],
-			['any-value', '', MATCHED],
 
 			// valueN() - decimals in metadata are cut off towards zero
 			['valueN(5)', 5, MATCHED],
@@ -1021,6 +1018,15 @@ describe('determineSortingGroup', () => {
 			['valueF(5.7)', 5.7, MATCHED],
 			['valueF(5.0)', 5, MATCHED],
 			['valueF(5.0)', 5.7, NOT_MATCHED],
+
+			// not-empty-value
+			['not-empty-value', 'unread', MATCHED],
+			['not-empty-value', 0, MATCHED],
+			['not-empty-value', false, MATCHED],
+			['not-empty-value', ['a'], MATCHED],
+			['not-empty-value', '', NOT_MATCHED],
+			['not-empty-value', '  ', MATCHED],
+			['not-empty-value', [], NOT_MATCHED],
 
 			// range matchers, the sample from PR #196
 			['range(,123)', 0, MATCHED],
@@ -1062,11 +1068,11 @@ describe('determineSortingGroup', () => {
 				['valueN(5)', NOT_MATCHED],
 				['valueF(0.0)', NOT_MATCHED],
 				['valueB(false)', NOT_MATCHED],
-				['any-value', NOT_MATCHED],
 				['valueD(unread:unread)', MATCHED],
 				['valueD(unread:reading)', NOT_MATCHED],
 				['valueED(unread:unread)', MATCHED],
 				['valueED(unread:reading)', NOT_MATCHED],
+				['not-empty-value', NOT_MATCHED],
 				['range(,)', NOT_MATCHED],
 				['rangeE(,)', NOT_MATCHED],
 				['rangeN(,)', NOT_MATCHED],
@@ -1086,6 +1092,10 @@ describe('determineSortingGroup', () => {
 			['both, only folder note value matches', {[FOLDER_NOTE_PATH]: {[FIELD]: 'unread'}, [INDEX_NOTE_PATH]: {[FIELD]: 'reading'}}, 'index', 'value(unread)', NOT_MATCHED],
 			['both, false in index note has the priority', {[FOLDER_NOTE_PATH]: {[FIELD]: true}, [INDEX_NOTE_PATH]: {[FIELD]: false}}, 'index', 'valueB(false)', MATCHED],
 			['neither, no default', {}, 'index', 'value(unread)', NOT_MATCHED],
+			['not-empty-value in folder note', {[FOLDER_NOTE_PATH]: {[FIELD]: 'a'}}, 'index', 'not-empty-value', MATCHED],
+			['not-empty-value, empty field in index note, value in folder note', {[FOLDER_NOTE_PATH]: {[FIELD]: 'a'}, [INDEX_NOTE_PATH]: {[FIELD]: null}}, 'index', 'not-empty-value', MATCHED],
+			['not-empty-value, empty field in both', {[FOLDER_NOTE_PATH]: {[FIELD]: null}, [INDEX_NOTE_PATH]: {[FIELD]: null}}, 'index', 'not-empty-value', NOT_MATCHED],
+			['not-empty-value, neither', {}, 'index', 'not-empty-value', NOT_MATCHED],
 			['neither, default applies', {}, 'index', 'valueD(unread:unread)', MATCHED],
 			['neither and no index note configured, default applies', {}, undefined, 'valueD(unread:unread)', MATCHED],
 		])('folder: %s', (_: string, notes: NotesFrontmatter, indexNoteBasename: string | undefined, matcherSpec: string, groupIdx: number) => {

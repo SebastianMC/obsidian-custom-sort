@@ -41,7 +41,6 @@ describe('MDataMatcher - exact value matchers', () => {
         expect(matcher!).toBeDefined()
         expect(matcher!.m('testValue')).toBe(true)
         expect(matcher!.m('otherValue')).toBe(false)
-        expect(matcher!.remainder).toBe('')
     })
     it('value(...) should correctly parse plain value matcher and do the matching - syntax with spaces', () => {
         const result = tryParseAsMDataMatcherSpec('value(  test value   )   ')
@@ -49,7 +48,6 @@ describe('MDataMatcher - exact value matchers', () => {
         expect(result!.m('test value')).toBe(true)
         expect(result!.m('other value')).toBe(false)
         expect(result!.m('')).toBe(false)
-        expect(result!.remainder).toBe('')
     })
     it('value(...) should reject the syntax with spaces and remainder', () => {
         const result = tryParseAsMDataMatcherSpec('value(  test Value   )   some remainder')
@@ -63,7 +61,6 @@ describe('MDataMatcher - exact value matchers', () => {
         expect(matcher!.m('0123.01')).toBe(true)
         expect(matcher!.m('00123.000')).toBe(false)
         expect(matcher!.m('0000123.0001')).toBe(true)
-        expect(matcher!.remainder).toBe('')
     })
     it('valueE(...) should correctly parse plain value matcher and do the matching - numbers and true alphabetical comparison', () => {
         const matcher = tryParseAsMDataMatcherSpec('valueE(123.01)')
@@ -73,20 +70,17 @@ describe('MDataMatcher - exact value matchers', () => {
         expect(matcher!.m('0123.01')).toBe(false)
         expect(matcher!.m('00123.000')).toBe(false)
         expect(matcher!.m('0000123.0001')).toBe(false)
-        expect(matcher!.remainder).toBe('')
     })
     it('value(...) should reject error empty value spec', () => {
         const result = tryParseAsMDataMatcherSpec('value()')
         expect(result).toBeUndefined()
     })
 
-    it('should correctly parse any-value matcher', () => {
-        const result = tryParseAsMDataMatcherSpec('any-value')
-        expect(result).toBeDefined()
-        expect(result!.m('anyValue')).toBe(true)
-        expect(result!.m('anotherValue')).toBe(true)
-        expect(result!.m('')).toBe(true)
-        expect(result!.remainder).toBe('')
+    it.each([
+        'any-value',
+        '  any-value  ',
+    ])('should reject the no longer supported %s matcher', (spec: string) => {
+        expect(tryParseAsMDataMatcherSpec(spec)).toBeUndefined()
     })
 
     it('should return undefined for unknown matcher', () => {
@@ -170,7 +164,6 @@ describe('MDataMatcher - value*() - special characters ) : and \\', () => {
         const matcher = tryParseAsMDataMatcherSpec(spec)
         expect(matcher).toBeDefined()
         expect(matcher!.m(mdv)).toBe(result)
-        expect(matcher!.remainder).toBe('')
     })
     it.each([
         // the default value is required
@@ -195,22 +188,20 @@ describe('MDataMatcher - value*() - special characters ) : and \\', () => {
 describe('MDataMatcher - text before and after the matcher', () => {
     it.each([
         // other matcher being a part of the value
-        ['valueE(see value(b\\))', 'see value(b)', true, ''],
-        ['valueE(see value(b\\))', 'b)', false, ''],
-        ['valueD(value(x\\):y)', 'value(x)', true, ''],
-        ['valueD(value(x\\):y)', 'x):y', false, ''],
-        ['value(any-value)', 'a', false, ''],
+        ['valueE(see value(b\\))', 'see value(b)', true],
+        ['valueE(see value(b\\))', 'b)', false],
+        ['valueD(value(x\\):y)', 'value(x)', true],
+        ['valueD(value(x\\):y)', 'x):y', false],
+        ['value(any-value)', 'a', false],
 
         // whitespaces
-        ['   value(a)', 'a', true, ''],
-        ['   any-value   ', 'a', true, ''],
-        ['\tvalue(a)\t', 'a', true, ''],
-        ['valueD(a:b)   ', 'a', true, ''],
-    ])('%s evaluated against %s should give %s and the remainder >%s<', (spec: string, mdv: any, result: boolean, remainder: string) => {
+        ['   value(a)', 'a', true],
+        ['\tvalue(a)\t', 'a', true],
+        ['valueD(a:b)   ', 'a', true],
+    ])('%s evaluated against %s should give %s', (spec: string, mdv: any, result: boolean) => {
         const matcher = tryParseAsMDataMatcherSpec(spec)
         expect(matcher).toBeDefined()
         expect(matcher!.m(mdv)).toBe(result)
-        expect(matcher!.remainder).toBe(remainder)
     })
     it.each([
         // text before the matcher
@@ -219,20 +210,16 @@ describe('MDataMatcher - text before and after the matcher', () => {
         '"value(a)"',
         '(value(a))',
         '- value(a)',
-        'not any-value',
         'not valueN(5)',
 
         // malformed matcher followed by a correct one
         'valueX(a) then value(b)',
-        'valueX(a) any-value',
         'valueN(5.5) or value(a)',
 
         // any text after the matcher, comments included
         'valueN(5) // was value(a)',
         'valueE(01) instead of value(1)',
         'value(a) value(b)',
-        'value(a) any-value',
-        'any-value value(a)',
         'value(a)\tcomment',
         'value(a) //',
         'value(a) some remainder',
@@ -241,8 +228,6 @@ describe('MDataMatcher - text before and after the matcher', () => {
         'valueB(true) b',
 
         // no whitespace after the matcher
-        'any-values',
-        'any-value(a)',
         'value(a)b',
         'value(a))',
         'value(a)//comment',
@@ -322,7 +307,6 @@ describe('MDataMatcher - value*() - test-as-specification cases', () => {
         const matcher = tryParseAsMDataMatcherSpec(spec)
         expect(matcher).toBeDefined()
         expect(matcher!.m(mdv)).toBeTruthy()
-        expect(matcher!.remainder).toBe('')
         expect(valueConverters.specToBooleanConverter).toHaveBeenCalled()
         expect(valueConverters.toBooleanConverter).toHaveBeenCalled()
     })
@@ -356,7 +340,6 @@ describe('MDataMatcher - value*() - test-as-specification cases', () => {
             expect(valueConverters.toBooleanConverter).toHaveBeenCalledTimes(1)
         } else {
             expect(matcher).toBeDefined()
-            expect(matcher!.remainder).toBe('')
             expect(valueConverters.specToBooleanConverter).toHaveBeenCalledTimes(1)
             expect(valueConverters.toBooleanConverter).toHaveBeenCalledTimes(1)
             if (caseType === R.MATCH) {
@@ -463,7 +446,6 @@ describe('MDataMatcher - value*() - test-as-specification cases', () => {
             expect(valueConverters.toStringConverter).toHaveBeenCalledTimes(0)
         } else {
             expect(matcher).toBeDefined()
-            expect(matcher!.remainder).toBe('')
             expect(valueConverters.specToStringConverter).toHaveBeenCalledTimes(1)
             expect(valueConverters.toStringConverter).toHaveBeenCalledTimes(0) // specToStringConverter doesn't need string-to-string conversion
             if (caseType === R.MATCH) {
@@ -507,7 +489,48 @@ describe('MDataMatcher - value*() - test-as-specification negative cases', () =>
         const matcher = tryParseAsMDataMatcherSpec(spec)
         expect(matcher).toBeDefined()
         expect(matcher!.m(mdv)).toBeFalsy()
-        expect(matcher!.remainder).toBe('')
+    })
+})
+
+describe('MDataMatcher - not-empty-value', () => {
+    it.each([
+        ['a', true],
+        [' a ', true],
+        [0, true],
+        [1, true],
+        [false, true],
+        [true, true],
+        [['a'], true],
+        [[''], true],  // a list with one element is not empty
+        ['   ', true],  // a string containing only whitespaces is not empty
+        ['\t', true],
+        ['', false],
+        [[], false],
+        [undefined, false],  // no field or no value at all
+    ])('evaluated against >%s< should give %s', (mdv: any, result: boolean) => {
+        const matcher = tryParseAsMDataMatcherSpec('not-empty-value')
+        expect(matcher).toBeDefined()
+        expect(matcher!.m(mdv)).toBe(result)
+    })
+    it.each([
+        '  not-empty-value  ',
+        '\tnot-empty-value',
+    ])('should accept whitespaces around >%s<', (spec: string) => {
+        expect(tryParseAsMDataMatcherSpec(spec)?.m('a')).toBe(true)
+    })
+    it.each([
+        'not-empty-value x',
+        'x not-empty-value',
+        'not-empty-value // comment',
+        'not-empty-values',
+        'not-empty-value()',
+        'not-empty-value(a)',
+        'Not-Empty-Value',
+        'NOT-EMPTY-VALUE',
+        'not empty value',
+        'non-empty-value',
+    ])('should reject %s', (spec: string) => {
+        expect(tryParseAsMDataMatcherSpec(spec)).toBeUndefined()
     })
 })
 
@@ -585,7 +608,6 @@ describe('MDataMatcher - range matchers - syntax and edge cases', () => {
         const matcher = tryParseAsMDataMatcherSpec(spec)
         expect(matcher).toBeDefined()
         expect(matcher!.m(mdv)).toBe(result)
-        expect(matcher!.remainder).toBe('')
     })
     it.each([
         // a lone sign is not a number
@@ -698,7 +720,6 @@ describe('MDataMatcher - range matcher', () => {
         const matcher = tryParseAsMDataMatcherSpec(spec)
         expect(matcher).toBeDefined()
         expect(matcher!.m(value)).toBe(result)
-        expect(matcher!.remainder).toBe('')
     })
     it.each([
         // Numerical ranges
@@ -757,7 +778,6 @@ describe('MDataMatcher - range matcher', () => {
         const matcher = tryParseAsMDataMatcherSpec(spec)
         expect(matcher).toBeDefined()
         expect(matcher!.m(value)).toBe(result)
-        expect(matcher!.remainder).toBe('')
     })
     it.each([
         // invalid rangeN full explicit [-]N format required

@@ -1,11 +1,6 @@
-type MDataValueType = string|number|boolean|Array<any>
-export interface MDataMatcher {
-    (mdataValue: MDataValueType|undefined): boolean
-}
+export type MDataValueType = string|number|boolean|Array<any>
 
 export type SNB = string|number|boolean
-export type SorNorB<T = SNB> = T extends number ? number : (T extends string ? string : boolean)
-export type CompareFn<T = SNB> = (a: T, b: T) => number
 export type MDVConverter<T = SNB> = (v: MDataValueType|undefined) => T|undefined
 export type SpecValueConverter<T = SNB> = (s: string|undefined) => T|undefined  // undefined => syntax error in spec
 

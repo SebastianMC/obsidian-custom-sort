@@ -3235,6 +3235,18 @@ describe('SortingSpecProcessor with-metadata: ... matching:', () => {
 		expect(group?.withMetadataMatcher!(value)).toBe(true)
 		expect(group?.withMetadataMatcher!('a')).toBe(false)
 	})
+	it.each([
+		'with-metadata: status matching: not-empty-value',
+		'/:files with-metadata: my status matching:   not-empty-value  ',
+	])('should parse not-empty-value matcher in >%s<', (line: string) => {
+		const result = processor.parseSortSpecFromText(['target-folder: /', line], 'mock-folder', 'custom-name-note.md')
+		const group = result?.sortSpecByPath!['/'].groups[0]
+		expect(errorsLogger).not.toHaveBeenCalled()
+		expect(group?.type).toBe(CustomSortGroupType.HasMetadataField)
+		expect(group?.withMetadataMatcher!('a')).toBe(true)
+		expect(group?.withMetadataMatcher!('')).toBe(false)
+		expect(group?.withMetadataMatcher!(undefined)).toBe(false)
+	})
 	it('should parse the range matchers sample from PR #196', () => {
 		const inputTxtArr: Array<string> = `
 			target-folder: /
@@ -3286,6 +3298,8 @@ describe('SortingSpecProcessor with-metadata: ... matching:', () => {
 		'with-metadata: status matching: range[a,b,c]',
 		'with-metadata: status matching: rangeN[-,1]',
 		'with-metadata: status matching: rangen[1,2]',
+		'with-metadata: status matching: not-empty-value x',
+		'with-metadata: status matching: any-value',
 	])('should report error for range matcher >%s<', (line: string) => {
 		const result = processor.parseSortSpecFromText(['target-folder: /', line], 'mock-folder', 'custom-name-note.md')
 		expect(result).toBeNull()
