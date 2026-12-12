@@ -43,9 +43,11 @@ describe('MDataMatcher - exact value matchers', () => {
         expect(matcher!.m('otherValue')).toBe(false)
     })
     it('value(...) should correctly parse plain value matcher and do the matching - syntax with spaces', () => {
+        // Leading and trailing spaces inside of value(...) are part of the value, the spaces after value(...) are ignored
         const result = tryParseAsMDataMatcherSpec('value(  test value   )   ')
         expect(result).toBeDefined()
-        expect(result!.m('test value')).toBe(true)
+        expect(result!.m('  test value   ')).toBe(true)
+        expect(result!.m('test value')).toBe(false)
         expect(result!.m('other value')).toBe(false)
         expect(result!.m('')).toBe(false)
     })
@@ -147,6 +149,15 @@ describe('MDataMatcher - value*() - special characters ) : and \\', () => {
         ['valueED(10\\:30:10\\:30)', undefined, true],
         ['valueED(\\)\\::\\)\\:)', undefined, true],
 
+        // spaces in the value and in the default value are not trimmed
+        ['valueD(a: none)', undefined, false],
+        ['valueD(a: none)', 'a', true],
+        ['valueD( : )', undefined, true],
+        ['valueD(a:  )', undefined, false],
+        ['valueED(a:  )', undefined, false],
+        ['valueED(  :  )', undefined, true],
+        ['valueED(  :  )', ' ', false],
+
         // \ is always an escape character, a literal \ has to be escaped
         ['value(a\\\\b)', 'a\\b', true],
         ['value(a\\\\b)', 'a\\\\b', false],
@@ -168,11 +179,9 @@ describe('MDataMatcher - value*() - special characters ) : and \\', () => {
     it.each([
         // the default value is required
         'valueD(a:)',
-        'valueD(a:  )',
         'valueD(:)',
         'valueD(a\\:b)',  // the only : is escaped, hence no default value
         'valueED(a:)',
-        'valueED(a:  )',
         'valueED(:)',
         // missing closing )
         'value(a\\)',

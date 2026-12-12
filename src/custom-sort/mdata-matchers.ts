@@ -97,12 +97,13 @@ export interface MDataMatcherParseResult {
 // Inside a text value the \ is always an escape character: \ followed by any character gives that character
 //    The ) and \ have to be escaped: \) and \\ whereas escaping of any other character is optional
 //    The exception is the value followed by a default value, there the first not escaped : is the separator
-//    The default value is required, it can't be empty or blank
+//    The default value is required, it can't be empty
+//    Leading and trailing spaces are not trimmed, they are part of the value and of the default value
 const VALUE_MATCHER_REGEX = /^\s*value\(((?:[^)\\]|\\.)*)\)\s*$/  // 001 === 1
 const STR_VALUE_MATCHER_REGEX = /^\s*valueS\(((?:[^)\\]|\\.)*)\)\s*$/  // 001 === 1
-const VALUE_MATCHER_WITH_DEFAULT_REGEX = /^\s*valueD\(((?:[^):\\]|\\.)*):(?!\s*\))((?:[^)\\]|\\.)*)\)\s*$/  // 001 === 1
+const VALUE_MATCHER_WITH_DEFAULT_REGEX = /^\s*valueD\(((?:[^):\\]|\\.)*):(?!\))((?:[^)\\]|\\.)*)\)\s*$/  // 001 === 1
 const VALUE_TRUE_ALPHABETIC_MATCHER_REGEX = /^\s*valueE\(((?:[^)\\]|\\.)*)\)\s*$/  // 001 != 1
-const VALUE_TRUE_ALPHABETIC_MATCHER_WITH_DEFAULT_REGEX = /^\s*valueED\(((?:[^):\\]|\\.)*):(?!\s*\))((?:[^)\\]|\\.)*)\)\s*$/  // 001 != 1
+const VALUE_TRUE_ALPHABETIC_MATCHER_WITH_DEFAULT_REGEX = /^\s*valueED\(((?:[^):\\]|\\.)*):(?!\))((?:[^)\\]|\\.)*)\)\s*$/  // 001 != 1
 
 const unescapeTextValue = (s: string|undefined): string|undefined => s?.replace(/\\(.)/g, '$1')
 
@@ -132,7 +133,7 @@ function getPlainValueMatcherFnFactory<T extends SNB>(specValueConverter: SpecVa
         if (expectedValue===undefined) {
             return undefined  // syntax error in expected value in spec
         }
-        const defaultMDataValue: string|undefined = unescapeTextValue(specsMatch[DEFAULT_MDATA_VALUE_FOR_EMPTY_VALUE_IDX])?.trim()
+        const defaultMDataValue: string|undefined = unescapeTextValue(specsMatch[DEFAULT_MDATA_VALUE_FOR_EMPTY_VALUE_IDX]) // Intentionally not trimming here
         return (mdataValue: MDataValueType | undefined): boolean => {
             const mdvToUse = mdataValue !== undefined ? mdataValue : defaultMDataValue
             const mdv = mdvConverter(mdvToUse)
