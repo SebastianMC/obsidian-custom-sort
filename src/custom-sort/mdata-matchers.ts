@@ -254,6 +254,9 @@ export const tryParseAsMDataMatcherSpec = (s: string): MDataMatcherParseResult|u
 
 export const _unitTests = {
     getMatchers(vc: ValueConverters) {
+        // The matchers are cached at first use, possibly by an earlier unit test with the default converters.
+        //    Drop the cache so that the matchers are rebuilt with the injected (e.g. mocked) converters
+        valueMatchersCache = undefined
         const valueMatchers = getValueMatchers(vc)
         return {
             matcherFn_value: valueMatchers.find((it) => it.unitTestsId === 'value'),
