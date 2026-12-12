@@ -25,6 +25,7 @@ import {
 	SortingSpecProcessor
 } from "../../custom-sort/sorting-spec-processor"
 import {
+	CustomSortGroup,
 	CustomSortGroupType,
 	CustomSortOrder,
 	CustomSortSpec,
@@ -3128,6 +3129,98 @@ describe('SortingSpecProcessor with-metadata: ... matching:', () => {
 		expect(errorsLogger).not.toHaveBeenCalled()
 	})
 	it.each([
+		// three dots in the value
+		['with-metadata: status matching: value(wait...)', 'status', 'wait...'],
+		['with-metadata: status matching: value(...wait)', 'status', '...wait'],
+		['with-metadata: status matching: value(a...b...c)', 'status', 'a...b...c'],
+		['with-metadata: status matching: value(...)', 'status', '...'],
+		['with-metadata: status matching: value(./...)', 'status', './...'],
+		['with-metadata: status matching: valueD(a...:b...)', 'status', 'a...'],
+		// three dots in the metadata field name
+		['with-metadata: my...field matching: value(a)', 'my...field', 'a'],
+		['with-metadata: ... matching: value(a)', '...', 'a'],
+	])('should not treat ... as a wildcard in >%s<', (line: string, field: string, value: string) => {
+		const result = processor.parseSortSpecFromText(['target-folder: /', line], 'mock-folder', 'custom-name-note.md')
+		const group = result?.sortSpecByPath!['/'].groups[0]
+		expect(errorsLogger).not.toHaveBeenCalled()
+		expect(group?.type).toBe(CustomSortGroupType.HasMetadataField)
+		expect(group?.withMetadataFieldName).toBe(field)
+		expect(group?.withMetadataMatcher!(value)).toBe(true)
+		expect(group?.withMetadataMatcher!('other')).toBe(false)
+		expect(group?.exactPrefix).toBeUndefined()
+		expect(group?.exactSuffix).toBeUndefined()
+	})
+	it.each([
+		'with-metadata: my...field',
+		'with-metadata: ...',
+		'with-metadata: my...',
+	])('should not treat ... as a wildcard in >%s< (no value matcher)', (line: string) => {
+		const result = processor.parseSortSpecFromText(['target-folder: /', line], 'mock-folder', 'custom-name-note.md')
+		const group = result?.sortSpecByPath!['/'].groups[0]
+		expect(errorsLogger).not.toHaveBeenCalled()
+		expect(group?.type).toBe(CustomSortGroupType.HasMetadataField)
+		expect(group?.withMetadataFieldName).toBe(line.substring('with-metadata: '.length))
+		expect(group?.withMetadataMatcher).toBeUndefined()
+	})
+	it.each([
+		['/:files with-metadata: f matching: value(w...)', {filesOnly: true}],
+		['/: with-metadata: f matching: value(w...)', {filesOnly: true}],
+		['/folders with-metadata: f matching: value(w...)', {foldersOnly: true}],
+		['/! with-metadata: f matching: value(w...)', {priority: 1}],
+		['/!! /:files with-metadata: f matching: value(w...)', {priority: 2, filesOnly: true}],
+	])('should not treat ... as a wildcard when prefixes are used in >%s<', (line: string, expected: Partial<CustomSortGroup>) => {
+		const result = processor.parseSortSpecFromText(['target-folder: /', line], 'mock-folder', 'custom-name-note.md')
+		const group = result?.sortSpecByPath!['/'].groups[0]
+		expect(errorsLogger).not.toHaveBeenCalled()
+		expect(group).toMatchObject({type: CustomSortGroupType.HasMetadataField, withMetadataFieldName: 'f', ...expected})
+		expect(group?.withMetadataMatcher!('w...')).toBe(true)
+		expect(group?.exactPrefix).toBeUndefined()
+		expect(group?.exactSuffix).toBeUndefined()
+	})
+	it('should not treat ... as a wildcard in a combined group', () => {
+		const inputTxtArr: Array<string> = [
+			'target-folder: /',
+			'/+ with-metadata: f matching: value(w...)',
+			'/+ with-metadata: g matching: value(...)',
+		]
+		const result = processor.parseSortSpecFromText(inputTxtArr, 'mock-folder', 'custom-name-note.md')
+		const groups = result?.sortSpecByPath!['/'].groups
+		expect(errorsLogger).not.toHaveBeenCalled()
+		expect(groups?.[0]).toMatchObject({type: CustomSortGroupType.HasMetadataField, withMetadataFieldName: 'f', combineWithIdx: 0})
+		expect(groups?.[1]).toMatchObject({type: CustomSortGroupType.HasMetadataField, withMetadataFieldName: 'g', combineWithIdx: 0})
+		expect(groups?.[0].withMetadataMatcher!('w...')).toBe(true)
+		expect(groups?.[1].withMetadataMatcher!('...')).toBe(true)
+	})
+	it.each([
+		['with-icon: my...icon', {type: CustomSortGroupType.HasIcon, iconName: 'my...icon'}],
+		['with-icon: ...', {type: CustomSortGroupType.HasIcon, iconName: '...'}],
+		['/:files with-icon: my...icon', {type: CustomSortGroupType.HasIcon, iconName: 'my...icon', filesOnly: true}],
+		['bookmarked: ...', {type: CustomSortGroupType.BookmarkedOnly}],
+		['/folders bookmarked: ...', {type: CustomSortGroupType.BookmarkedOnly, foldersOnly: true}],
+	])('should not treat ... as a wildcard in other special syntax >%s<', (line: string, expected: Partial<CustomSortGroup>) => {
+		const result = processor.parseSortSpecFromText(['target-folder: /', line], 'mock-folder', 'custom-name-note.md')
+		const group = result?.sortSpecByPath!['/'].groups[0]
+		expect(errorsLogger).not.toHaveBeenCalled()
+		expect(group).toMatchObject(expected)
+		expect(group?.exactPrefix).toBeUndefined()
+		expect(group?.exactSuffix).toBeUndefined()
+	})
+	it.each([
+		// regression check: without the special syntax lexeme the ... is still a wildcard
+		['with-metadata ...', {type: CustomSortGroupType.ExactPrefix, exactPrefix: 'with-metadata '}],
+		['with-metadata...', {type: CustomSortGroupType.ExactPrefix, exactPrefix: 'with-metadata'}],
+		['...with-metadata: status', {type: CustomSortGroupType.ExactSuffix, exactSuffix: 'with-metadata: status'}],
+		['my with-metadata: ...', {type: CustomSortGroupType.ExactPrefix, exactPrefix: 'my with-metadata: '}],
+		['with-icon...', {type: CustomSortGroupType.ExactPrefix, exactPrefix: 'with-icon'}],
+		['bookmarked...', {type: CustomSortGroupType.ExactPrefix, exactPrefix: 'bookmarked'}],
+		['/:files Chapter ...', {type: CustomSortGroupType.ExactPrefix, exactPrefix: 'Chapter ', filesOnly: true}],
+	])('should still treat ... as a wildcard in >%s<', (line: string, expected: Partial<CustomSortGroup>) => {
+		const result = processor.parseSortSpecFromText(['target-folder: /', line], 'mock-folder', 'custom-name-note.md')
+		const group = result?.sortSpecByPath!['/'].groups[0]
+		expect(errorsLogger).not.toHaveBeenCalled()
+		expect(group).toMatchObject(expected)
+	})
+	it.each([
 		'with-metadata: status matching: value(a',
 		'with-metadata: status matching: valueD(a:)',
 		'with-metadata: status matching: valueED(a:)',
@@ -3164,6 +3257,26 @@ describe('convertPlainStringSortingGroupSpecToArraySpec', () => {
 	beforeEach(() => {
 		processor = new SortingSpecProcessor();
 	});
+	it.each([
+		'with-metadata: f matching: value(wait...)',
+		'with-metadata: f matching: value(...)',
+		'with-metadata: my...field',
+		'with-metadata: a...b...c',
+		'with-metadata: ...',
+		'with-icon: my...icon',
+		'bookmarked: ...',
+		'bookmarked:...',
+	])('should not split special syntax >%s< on three dots', (s: string) => {
+		expect(processor.convertPlainStringSortingGroupSpecToArraySpec(s)).toEqual([s])
+		expect(processor.convertPlainStringSortingGroupSpecToArraySpec(`  ${s}  `)).toEqual([s])
+	})
+	it.each([
+		['with-metadata ...', ['with-metadata ', '...']],
+		['...with-metadata: f', ['...', 'with-metadata: f']],
+		['a with-icon: ...', ['a with-icon: ', '...']],
+	])('should split >%s< on three dots, not starting with special syntax', (s: string, expected: Array<string>) => {
+		expect(processor.convertPlainStringSortingGroupSpecToArraySpec(s)).toEqual(expected)
+	})
 	it('should recognize infix', () => {
 		const s = 'Advanced adv...ed, etc. and so on'
 		expect(processor.convertPlainStringSortingGroupSpecToArraySpec(s)).toEqual([

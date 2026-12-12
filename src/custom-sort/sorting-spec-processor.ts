@@ -1675,8 +1675,21 @@ export class SortingSpecProcessor {
 		[Attribute.OrderUnspecified]: this.validateOrderAttrValue.bind(this)
 	}
 
+	private isSpecialSyntaxGroupPreventingThreeDotsScan = (spec: string): boolean => {
+		if (spec.startsWith(MetadataFieldIndicatorLexeme)) return true
+		if (spec.startsWith(BookmarkedItemIndicatorLexeme)) return true
+		if (spec.startsWith(IconIndicatorLexeme)) return true
+		return false
+	}
+
 	convertPlainStringSortingGroupSpecToArraySpec = (spec: string): Array<string> => {
 		spec = spec.trim()
+
+		// Checking three dots ... and splitting can happen only if the group is not one of special syntax
+		if (this.isSpecialSyntaxGroupPreventingThreeDotsScan(spec)) {
+			return [spec]
+		}
+
 		if (isThreeDots(spec)) {
 			return [ThreeDots]
 		}
