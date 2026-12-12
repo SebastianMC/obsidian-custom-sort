@@ -65,6 +65,28 @@ function newBooleanValueMatcherSpec(vc: ValueConverters, unitTestId: string, reg
     }
 }
 
+function newStringRangeMatcherSpec(vc: ValueConverters, unitTestId: string, regex: RegExp, trueAlphabetical?: boolean): ValueMatcherSpec<string> {
+    return {
+        specPattern: regex,
+        valueMatcherFnFactory: getRangeMatcherFnFactory<string>(vc.specToStringConverter.bind(vc), vc.toStringConverter.bind(vc), true /* text edges */),
+        compareFn: trueAlphabetical ? CollatorTrueAlphabeticalCompare : CollatorCompare,
+        unitTestsId: unitTestId
+    }
+}
+function newNumberRangeMatcherSpec(vc: ValueConverters, unitTestId: string, regex: RegExp, representative: number): ValueMatcherSpec<number> {
+    const isInt: boolean = Number.isInteger(representative)
+    return {
+        specPattern: regex,
+        valueMatcherFnFactory: getRangeMatcherFnFactory<number>(
+            isInt ? vc.specToIntConverter.bind(vc) : vc.specToFloatConverter.bind(vc),
+            isInt ? vc.toIntConverter.bind(vc) : vc.toFloatConverter.bind(vc),
+            false /* numeric edges */
+        ),
+        compareFn: isInt ? CompareIntFn : CompareFloatFn,
+        unitTestsId: unitTestId
+    }
+}
+
 export interface MDataMatcherParseResult {
     m: MDataMatcher
     remainder: string
@@ -113,55 +135,77 @@ function getPlainValueMatcherFnFactory<T extends SNB>(specValueConverter: SpecVa
     }
 }
 
-const RANGE_MATCHER_REGEX = /range([[(])([^,]*),([^)\]]*)([)\]])/
-const RANGE_TRUE_ALPHABETIC_MATCHER_REGEX = /rangeE([[(])([^,]*),([^)\]]*)([)\]])/
-const RANGE_NUMERIC_MATCHER_REGEX_INT = /rangeN([[(])\s*(-?\d*)\s*,\s*(-?\d*)\s*([)\]])/
-const RANGE_NUMERIC_MATCHER_REGEX_FLOAT = /rangeF([[(])\s*?(-?\d+\.\d+)?\s*,\s*(-?\d+\.\d+)?\s*([)\]])/
+// Same rules as for value*() matchers: the matcher has to be the only content of the spec and the matcher name is case-sensitive
+//    [ and ] mean an inclusive edge, ( and ) an exclusive one. An empty edge means no limit on that side
 /*
  range(aaa,bbb)
  range[aaa,bbb)
  range(, x)
  range( y, ]
  */
+const RANGE_MATCHER_REGEX = /^\s*range([[(])((?:[^,)\]\\]|\\.)*),((?:[^,)\]\\]|\\.)*)([)\]])\s*$/
+const RANGE_TRUE_ALPHABETIC_MATCHER_REGEX = /^\s*rangeE([[(])((?:[^,)\]\\]|\\.)*),((?:[^,)\]\\]|\\.)*)([)\]])\s*$/
+// Number formats the same as for valueN() and valueF()
+const RANGE_NUMERIC_MATCHER_REGEX_INT = /^\s*rangeN([[(])\s*([-+]?\d+(?:[eE][-+]?\d+)?)?\s*,\s*([-+]?\d+(?:[eE][-+]?\d+)?)?\s*([)\]])\s*$/
+const RANGE_NUMERIC_MATCHER_REGEX_FLOAT = /^\s*rangeF([[(])\s*([-+]?\d+\.\d+(?:[eE][-+]?\d+)?)?\s*,\s*([-+]?\d+\.\d+(?:[eE][-+]?\d+)?)?\s*([)\]])\s*$/
 
 const CompareIntFn: CompareFn<number> = (a: number, b: number) => a - b
 const CompareFloatFn: CompareFn<number> = (a: number, b: number) => a - b
 const CompareBoolFn: CompareFn<boolean> = (a: boolean, b: boolean) => a === b ? 0 : (a ? 1 : -1)
 
-/*
-enum RangeEdgeType { INCLUSIVE, EXCLUSIVE}
-function getRangeMatcherFn<T extends SN>(specsMatch: RegExpMatchArray, compareFn: CompareFn<SorN<T>>, mdvConverter: MDVConverter<SorN<T>>) {
-    const RANGE_START_TYPE_IDX = 1
-    const RANGE_START_IDX = 2
-    const RANGE_END_IDX = 3
-    const RANGE_END_TYPE_IDX = 4
-    const rangeStartType: RangeEdgeType = specsMatch[RANGE_START_TYPE_IDX] === '(' ? RangeEdgeType.EXCLUSIVE : RangeEdgeType.INCLUSIVE
-    const rangeStartValue: SorN<T>|undefined = mdvConverter(specsMatch[RANGE_START_IDX]?.trim())
-    const rangeEndValue: SorN<T>|undefined = mdvConverter(specsMatch[RANGE_END_IDX]?.trim())
-    const rangeEndType: RangeEdgeType = specsMatch[RANGE_END_TYPE_IDX] === ')' ? RangeEdgeType.EXCLUSIVE : RangeEdgeType.INCLUSIVE
-    return (mdataValue: string|undefined): boolean => {
-        const mdv: SorN<T>|undefined  = mdvConverter(mdataValue?.trim())
-        let rangeStartMatched = mdv!==undefined
-        if (mdv!==undefined && rangeStartValue!==undefined) {  // rangeStartValue can be '0' or numeric 0
-            if (rangeStartType === RangeEdgeType.INCLUSIVE) {
-                rangeStartMatched = compareFn (mdv, rangeStartValue) >= 0
-            } else {
-                rangeStartMatched = compareFn (mdv, rangeStartValue) > 0
-            }
-        }
-        let rangeEndMatched = mdv!==undefined
-        if (mdv!==undefined && rangeEndValue!==undefined) { // rangeStartValue can be '0' or numeric 0
-            if (rangeEndType === RangeEdgeType.INCLUSIVE) {
-                rangeEndMatched = compareFn (mdv, rangeEndValue) <= 0
-            } else {
-                rangeEndMatched = compareFn (mdv, rangeEndValue) < 0
-            }
-        }
+// Inside a text range edge the \ is always an escape character: \ followed by any character gives that character
+//    The , ) ] and \ have to be escaped: \, \) \] and \\ whereas escaping of any other character is optional
+//    The edge is trimmed, an escaped whitespace is preserved, e.g. range[\ a, b] starts with ' a'
+const unescapeAndTrimTextRangeEdge = (s: string|undefined): string => {
+    const tokens: Array<string> = s?.match(/\\[^]|[^]/g) ?? []  // escaped characters are two-character tokens
+    const isNotEscapedWhitespace = (t: string|undefined) => t !== undefined && t.length === 1 && t.trim() === ''
+    while (isNotEscapedWhitespace(tokens[0])) tokens.shift()
+    while (isNotEscapedWhitespace(tokens[tokens.length-1])) tokens.pop()
+    return tokens.map((t) => t.length === 2 ? t[1] : t).join('')
+}
 
-        return rangeStartMatched && rangeEndMatched
+enum RangeEdgeType { INCLUSIVE, EXCLUSIVE}
+function getRangeMatcherFnFactory<T extends SNB>(specValueConverter: SpecValueConverter<SorNorB<T>>, mdvConverter: MDVConverter<SorNorB<T>>, textEdges: boolean): MDataMatcherFactory<T> {
+    return (specsMatch: RegExpMatchArray, compareFn: CompareFn<SorNorB<T>>): MDataMatcher|undefined => {
+        const RANGE_START_TYPE_IDX = 1
+        const RANGE_START_IDX = 2
+        const RANGE_END_IDX = 3
+        const RANGE_END_TYPE_IDX = 4
+        // An empty edge means an open range on that side. A not empty edge which can't be converted is a syntax error in spec
+        const edgeValue = (edge: string|undefined): SorNorB<T>|undefined|null => {
+            const edgeSpec: string = textEdges ? unescapeAndTrimTextRangeEdge(edge) : (edge ?? '').trim()
+            return edgeSpec === '' ? undefined : (specValueConverter(edgeSpec) ?? null)
+        }
+        const rangeStartType: RangeEdgeType = specsMatch[RANGE_START_TYPE_IDX] === '(' ? RangeEdgeType.EXCLUSIVE : RangeEdgeType.INCLUSIVE
+        const rangeStartValue: SorNorB<T>|undefined|null = edgeValue(specsMatch[RANGE_START_IDX])
+        const rangeEndValue: SorNorB<T>|undefined|null = edgeValue(specsMatch[RANGE_END_IDX])
+        const rangeEndType: RangeEdgeType = specsMatch[RANGE_END_TYPE_IDX] === ')' ? RangeEdgeType.EXCLUSIVE : RangeEdgeType.INCLUSIVE
+        if (rangeStartValue === null || rangeEndValue === null) {
+            return undefined  // syntax error in range edge in spec
+        }
+        return (mdataValue: MDataValueType|undefined): boolean => {
+            const mdv: SorNorB<T>|undefined = mdvConverter(mdataValue)  // Intentionally not trimming here, same as for value() matchers
+            let rangeStartMatched = mdv!==undefined
+            if (mdv!==undefined && rangeStartValue!==undefined) {  // rangeStartValue can be '0' or numeric 0
+                if (rangeStartType === RangeEdgeType.INCLUSIVE) {
+                    rangeStartMatched = compareFn (mdv, rangeStartValue) >= 0
+                } else {
+                    rangeStartMatched = compareFn (mdv, rangeStartValue) > 0
+                }
+            }
+            let rangeEndMatched = mdv!==undefined
+            if (mdv!==undefined && rangeEndValue!==undefined) { // rangeEndValue can be '0' or numeric 0
+                if (rangeEndType === RangeEdgeType.INCLUSIVE) {
+                    rangeEndMatched = compareFn (mdv, rangeEndValue) <= 0
+                } else {
+                    rangeEndMatched = compareFn (mdv, rangeEndValue) < 0
+                }
+            }
+
+            return rangeStartMatched && rangeEndMatched
+        }
     }
 }
-*/
 
 let valueMatchersCache: ValueMatcherSpec<SNB>[]|undefined = undefined
 
@@ -178,32 +222,12 @@ function getValueMatchers(vc?: ValueConverters) {
         newNumberValueMatcherSpec(vc ?? valueConverters, 'valueN', INT_VALUE_MATCHER_REGEX, 1 /* type representative */),
         newNumberValueMatcherSpec(vc ?? valueConverters, 'valueF', FLOAT_VALUE_MATCHER_REGEX, 1.1 /* type representative */),
         newBooleanValueMatcherSpec(vc ?? valueConverters, 'valueB', BOOL_VALUE_MATCHER_REGEX),
-        /*
-
-            // Range matchers
-            {
-                specPattern: RANGE_MATCHER_REGEX,
-                valueMatcherFnFactory: getRangeMatcherFn,
-                compareFn: CollatorCompare,
-                unitTestsId: 'range'
-            },{
-                specPattern: RANGE_TRUE_ALPHABETIC_MATCHER_REGEX,
-                valueMatcherFnFactory: getRangeMatcherFn,
-                compareFn: CollatorTrueAlphabeticalCompare,
-                unitTestsId: 'rangeE'
-            },{
-                specPattern: RANGE_NUMERIC_MATCHER_REGEX_INT,
-                valueMatcherFnFactory: getRangeMatcherFn,
-                compareFn: CompareIntFn,
-                mdvConterter:
-                unitTestsId: 'rangeN'
-            },{
-                specPattern: RANGE_NUMERIC_MATCHER_REGEX_FLOAT,
-                valueMatcherFnFactory: getRangeMatcherFn,
-                compareFn: CompareFloatFn,
-                mdvConterter:
-                unitTestsId: 'rangeF'
-            },*/ {
+        // Range matchers
+        newStringRangeMatcherSpec(vc ?? valueConverters, 'range', RANGE_MATCHER_REGEX),
+        newStringRangeMatcherSpec(vc ?? valueConverters, 'rangeE', RANGE_TRUE_ALPHABETIC_MATCHER_REGEX, true),
+        newNumberRangeMatcherSpec(vc ?? valueConverters, 'rangeN', RANGE_NUMERIC_MATCHER_REGEX_INT, 1 /* type representative */),
+        newNumberRangeMatcherSpec(vc ?? valueConverters, 'rangeF', RANGE_NUMERIC_MATCHER_REGEX_FLOAT, 1.1 /* type representative */),
+        {
             specPattern: ANY_VALUE_MATCHER_REGEX,  // Artificially added for testing purposes
             valueMatcherFnFactory: () => (mdataValue: MDataValueType|undefined) => mdataValue !== undefined, // any value, yet a value is required
             compareFn: (a, b) => 0, // Not used

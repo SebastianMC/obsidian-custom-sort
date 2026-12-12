@@ -1022,6 +1022,21 @@ describe('determineSortingGroup', () => {
 			['valueF(5.0)', 5, MATCHED],
 			['valueF(5.0)', 5.7, NOT_MATCHED],
 
+			// range matchers, the sample from PR #196
+			['range(,123)', 0, MATCHED],
+			['range(,123)', 122, MATCHED],
+			['range(,123)', 123, NOT_MATCHED],
+			['range[123,456]', 123, MATCHED],
+			['range[123,456]', 456, MATCHED],
+			['range[123,456]', 457, NOT_MATCHED],
+			['range(456,)', 1000, MATCHED],
+			['range(456,)', 456, NOT_MATCHED],
+			['rangeN(,123)', 0, MATCHED],
+			['rangeN[0,10]', false, MATCHED],
+			['rangeF[0.0,0.5]', 0, MATCHED],
+			['rangeE[a,b]', '', NOT_MATCHED],
+			['range(,)', '', MATCHED],
+
 			// 0, false and '' are not replaced with the default
 			['valueD(unread:unread)', 0, NOT_MATCHED],
 			['valueD(unread:unread)', false, NOT_MATCHED],
@@ -1052,6 +1067,10 @@ describe('determineSortingGroup', () => {
 				['valueD(unread:reading)', NOT_MATCHED],
 				['valueED(unread:unread)', MATCHED],
 				['valueED(unread:reading)', NOT_MATCHED],
+				['range(,)', NOT_MATCHED],
+				['rangeE(,)', NOT_MATCHED],
+				['rangeN(,)', NOT_MATCHED],
+				['rangeF(,)', NOT_MATCHED],
 			])('%s should give group idx %s', (matcherSpec: string, groupIdx: number) => {
 				expect(groupIdxOfFile(matcherSpec, notes)).toBe(groupIdx)
 			})

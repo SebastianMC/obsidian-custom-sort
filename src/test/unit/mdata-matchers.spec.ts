@@ -511,6 +511,131 @@ describe('MDataMatcher - value*() - test-as-specification negative cases', () =>
     })
 })
 
+describe('MDataMatcher - range matchers - syntax and edge cases', () => {
+    it.each([
+        // escaping in text edges
+        ['range[a\\,b,c]', 'a,b', true],
+        ['range[a\\,b,c]', 'a', false],
+        ['range(,a\\)b]', 'a)b', true],
+        ['range[\\]x,\\]x]', ']x', true],
+        ['range[a\\\\b,a\\\\b]', 'a\\b', true],
+        ['rangeE[a\\,b, c\\]d]', 'b', true],
+        ['rangeE[a\\,b, c\\]d]', 'c]d', true],
+        ['rangeE[a\\,b, c\\]d]', 'c]e', false],
+        ['range[\\a,\\b]', 'a', true],  // escaping of other characters is optional
+
+        // edges are trimmed, escaped whitespaces are preserved
+        ['rangeE[  a  ,  a  ]', 'a', true],
+        ['rangeE[\\ a,\\ a]', ' a', true],
+        ['rangeE[\\ a,\\ a]', 'a', false],
+        ['rangeE[a\\ ,a\\ ]', 'a ', true],
+        ['rangeE[a\\ ,a\\ ]', 'a', false],
+        ['rangeE[a\\\\ ,a\\\\ ]', 'a\\', true],  // escaped \ followed by a not escaped space
+
+        // metadata value is not trimmed
+        ['rangeE[a,a]', ' a', false],
+        ['rangeE[a,a]', 'a ', false],
+
+        // empty edges mean no limit
+        ['range(,)', 'anything', true],
+        ['range( , )', 'anything', true],
+        ['range(,)', undefined, false],
+        ['rangeN(,)', 5, true],
+        ['rangeN( , 10]', -1e6, true],
+        ['rangeF(,)', 1.5, true],
+        ['rangeF(,)', 'abc', false],
+
+        // zero as edge or value
+        ['range[0,0]', 0, true],
+        ['range(0,)', 0, false],
+        ['rangeN[0,0]', 0, true],
+        ['rangeN(,0]', 0, true],
+        ['rangeF[0.0,0.0]', 0, true],
+        ['range(,123)', 0, true],
+        ['rangeN(,123)', 0, true],
+
+        // number formats, the same as for valueN() and valueF()
+        ['rangeN[+1,1e1]', 10, true],
+        ['rangeN[1E1,]', 9, false],
+        ['rangeF[-1.5e1,+1.5]', -15, true],
+        ['rangeF[-1.5E1,+1.5]', 1.6, false],
+
+        // integers beyond 32 bits
+        ['rangeN[3000000000,3000000001)', 3000000000.9, true],
+        ['rangeN[3000000000,3000000001)', 3000000001, false],
+        ['rangeN[-3000000001,-3000000000]', -3000000000.5, true],
+
+        // other types of metadata values
+        ['range[0,10]', 5, true],
+        ['range[a,b]', ['a'], false],
+        ['rangeN[0,10]', true, true],
+        ['rangeN[2,10]', true, false],
+        ['rangeN[0,10]', 'abc', false],
+        ['range[false,true]', false, true],
+        ['rangeF[0.0,1.0]', undefined, false],
+
+        // reversed range never matches
+        ['rangeN[10,1]', 5, false],
+        ['range[b,a]', 'a', false],
+
+        // whitespaces around
+        ['  rangeN[1,2]  ', 1, true],
+        ['\trange[a,b]\t', 'a', true],
+    ])('%s evaluated against %s should give %s', (spec: string, mdv: any, result: boolean) => {
+        const matcher = tryParseAsMDataMatcherSpec(spec)
+        expect(matcher).toBeDefined()
+        expect(matcher!.m(mdv)).toBe(result)
+        expect(matcher!.remainder).toBe('')
+    })
+    it.each([
+        // a lone sign is not a number
+        'rangeN[-,1]',
+        'rangeN[1,-]',
+        'rangeN[+,]',
+        'rangeF[-,1.0]',
+
+        // not escaped special characters in text edges
+        'range[a,b,c]',
+        'range[a,b)c]',
+        'range[a]b,c]',
+        'range[a(b,c)d]',
+        'range[a\\,b]',
+        'range[a,b',
+        'range[a,b\\]',
+        'range[a,b\\)',
+
+        // text before or after the matcher
+        'not range[a,b]',
+        'xrangeE[a,b]',
+        'range[a,b] comment',
+        'range[a,b]x',
+        'rangeN[1,2] // comment',
+        'rangeF[1.0,2.0])',
+
+        // case-sensitive matcher name
+        'Range[a,b]',
+        'rangee[a,b]',
+        'rangen[1,2]',
+        'RANGEF[1.0,2.0]',
+
+        // other brackets or no brackets
+        'range{a,b}',
+        'range<a,b>',
+        'range a,b',
+        'range[a;b]',
+
+        // number formats
+        'rangeN[1.5,2]',
+        'rangeN[1,2.0]',
+        'rangeF[1,2.0]',
+        'rangeF[1.0,2]',
+        'rangeN[0x10,2]',
+        'rangeF[1.0e,2.0]',
+    ])('should reject %s', (spec: string) => {
+        expect(tryParseAsMDataMatcherSpec(spec)).toBeUndefined()
+    })
+})
+
 describe('MDataMatcher - range matcher', () => {
     it.each([
         // Default alphabetical comparison

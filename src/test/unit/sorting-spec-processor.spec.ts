@@ -3235,6 +3235,65 @@ describe('SortingSpecProcessor with-metadata: ... matching:', () => {
 		expect(group?.withMetadataMatcher!(value)).toBe(true)
 		expect(group?.withMetadataMatcher!('a')).toBe(false)
 	})
+	it('should parse the range matchers sample from PR #196', () => {
+		const inputTxtArr: Array<string> = `
+			target-folder: /
+			separator top
+			with-metadata: n n matching: range(,123)
+			separator 123
+			with-metadata: n n matching: range[123,456]
+			separator 456
+			with-metadata: n n matching: range(456,)
+			separator end
+		`.replace(/\t/gi, '').split('\n')
+		const result = processor.parseSortSpecFromText(inputTxtArr, 'mock-folder', 'custom-name-note.md')
+		const groups = result?.sortSpecByPath!['/'].groups
+		expect(errorsLogger).not.toHaveBeenCalled()
+		expect(groups?.map((g) => g.type)).toEqual([
+			CustomSortGroupType.ExactName,
+			CustomSortGroupType.HasMetadataField,
+			CustomSortGroupType.ExactName,
+			CustomSortGroupType.HasMetadataField,
+			CustomSortGroupType.ExactName,
+			CustomSortGroupType.HasMetadataField,
+			CustomSortGroupType.ExactName,
+			CustomSortGroupType.Outsiders,  // implicitly added
+		])
+		const [below123, from123to456, above456] = [groups![1], groups![3], groups![5]]
+		expect([below123, from123to456, above456].map((g) => g.withMetadataFieldName)).toEqual(['n n', 'n n', 'n n'])
+		const matchedBy = (v: any) => [below123, from123to456, above456].map((g) => g.withMetadataMatcher!(v))
+		expect(matchedBy(0)).toEqual([true, false, false])
+		expect(matchedBy(123)).toEqual([false, true, false])
+		expect(matchedBy(456)).toEqual([false, true, false])
+		expect(matchedBy(457)).toEqual([false, false, true])
+		expect(matchedBy(undefined)).toEqual([false, false, false])
+	})
+	it.each([
+		['/:files with-metadata: f matching: rangeE[a\\,b, c\\]d]', 'c]d', 'c]e'],
+		['with-metadata: f matching: range[wait...,wait...]', 'wait...', 'wait'],
+		['with-metadata: f matching: rangeN[-5,5)', -5, 5],
+		['with-metadata: f matching: rangeF(,0.5]', 0.5, 0.6],
+	])('should parse range matcher in >%s<', (line: string, matching: any, notMatching: any) => {
+		const result = processor.parseSortSpecFromText(['target-folder: /', line], 'mock-folder', 'custom-name-note.md')
+		const group = result?.sortSpecByPath!['/'].groups[0]
+		expect(errorsLogger).not.toHaveBeenCalled()
+		expect(group?.type).toBe(CustomSortGroupType.HasMetadataField)
+		expect(group?.withMetadataMatcher!(matching)).toBe(true)
+		expect(group?.withMetadataMatcher!(notMatching)).toBe(false)
+	})
+	it.each([
+		'with-metadata: status matching: range[a,b] comment',
+		'with-metadata: status matching: range[a,b,c]',
+		'with-metadata: status matching: rangeN[-,1]',
+		'with-metadata: status matching: rangen[1,2]',
+	])('should report error for range matcher >%s<', (line: string) => {
+		const result = processor.parseSortSpecFromText(['target-folder: /', line], 'mock-folder', 'custom-name-note.md')
+		expect(result).toBeNull()
+		expect(errorsLogger).toHaveBeenCalledTimes(2)
+		expect(errorsLogger).toHaveBeenNthCalledWith(1,
+			`${ERR_PREFIX} 28:UnrecognizedMetadataValueMatcher unrecognized or malformed metadata value matcher specification ${ERR_SUFFIX_IN_LINE(2)}`)
+		expect(errorsLogger).toHaveBeenNthCalledWith(2, ERR_LINE_TXT(line))
+	})
 	it.each([
 		'with-metadata: status matching: value(a',
 		'with-metadata: status matching: value(x) matching: y',
