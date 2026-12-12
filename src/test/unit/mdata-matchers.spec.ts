@@ -73,9 +73,16 @@ describe('MDataMatcher - exact value matchers', () => {
         expect(matcher!.m('00123.000')).toBe(false)
         expect(matcher!.m('0000123.0001')).toBe(false)
     })
-    it('value(...) should reject error empty value spec', () => {
-        const result = tryParseAsMDataMatcherSpec('value()')
-        expect(result).toBeUndefined()
+    it.each([
+        'value()',
+        'valueS()',
+        'valueE()',
+    ])('%s - an empty value is not a syntax error, it matches an empty string', (spec: string) => {
+        const result = tryParseAsMDataMatcherSpec(spec)
+        expect(result).toBeDefined()
+        expect(result!.m('')).toBe(true)
+        expect(result!.m(' ')).toBe(false)
+        expect(result!.m(undefined)).toBe(false)
     })
 
     it.each([
@@ -93,10 +100,11 @@ describe('MDataMatcher - exact value matchers', () => {
 
 describe('MDataMatcher - exact value matchers - syntax errors', () => {
     it.each([
-        'value()',
-        'valueS()',
+        // For string matching an empty value is not a syntax error, e.g. value() matches an empty string
+        'value(',
+        'valueS(',
+        'valueE)',
         'valueD()',
-        'valueE()',
         'valueED()',
         'valueN()',
         'valueF()',
@@ -286,17 +294,25 @@ describe('MDataMatcher - value*() - case sensitivity', () => {
 })
 
 describe('MDataMatcher - value*() - test-as-specification cases', () => {
+    // The converters relevant for the type of matcher: [spec value converter, metadata value converter]
+    const convertersOf = (spec: string) => {
+        if (spec.startsWith('valueN(')) return [valueConverters.specToIntConverter, valueConverters.toIntConverter]
+        if (spec.startsWith('valueF(')) return [valueConverters.specToFloatConverter, valueConverters.toFloatConverter]
+        if (spec.startsWith('valueB(')) return [valueConverters.specToBooleanConverter, valueConverters.toBooleanConverter]
+        return [valueConverters.specToStringConverter, valueConverters.toStringConverter]
+    }
+
     it.each([
         ['value( )', ' ',],
         ['value(  )', '  '],
         ['valueS( )', ' '],
         ['valueS(  )', '  '],
-        ['valueD(100:00100)', undefined],
+        ['valueE()', ''],
         ['valueD(100:00100)', undefined],
         ['valueD(abc:abc)', undefined],
-        ['valueE)', ''],
-        ['valueED()', ''],
-        ['valueN()', ''],
+        ['valueED(abc:abc)', undefined],
+        ['valueN(5)', '5'],
+        ['valueN(5)', 5.9],
         ['valueF(1000.00000)', 1000],
         ['valueF(1000.00000)', 1000.0000000000],
         ['valueF(-1000.0)', -1000],
@@ -305,19 +321,16 @@ describe('MDataMatcher - value*() - test-as-specification cases', () => {
         ['valueF(-1000.0)', -1.0e+3],
         ['valueF(1.0)', true],
         ['valueF(0.0)', false],
-        ['valueB()', ''],
-        ['valueB()', ''],
-        ['valueB()', undefined],
-        ['valueB()', 1],
         ['valueB(true)', true],
-        ['valueB()', ['a', 1, false]],
+        ['valueB(1)', 'yes'],
     ])('the %s should match %s', (spec, mdv ) => {
         mockValueConverters()
         const matcher = tryParseAsMDataMatcherSpec(spec)
         expect(matcher).toBeDefined()
         expect(matcher!.m(mdv)).toBeTruthy()
-        expect(valueConverters.specToBooleanConverter).toHaveBeenCalled()
-        expect(valueConverters.toBooleanConverter).toHaveBeenCalled()
+        const [specValueConverter, mdvConverter] = convertersOf(spec)
+        expect(specValueConverter).toHaveBeenCalled()
+        expect(mdvConverter).toHaveBeenCalled()
     })
 
     it.each([
@@ -484,16 +497,19 @@ describe('MDataMatcher - value*() - test-as-specification negative cases', () =>
         ['valueS(  )', ' '],
         ['valueD(abc:abc)', ' '],
         ['valueD(abc:abc)', ''],
-        ['valueE)', ''],
-        ['valueED()', ''],
-        ['valueN()', ''],
-        ['valueF()', ''],
-        ['valueB()', ''],
-        ['valueB()', ''],
-        ['valueB()', undefined],
-        ['valueB()', 1],
-        ['valueB()', true],
-        ['valueB()', ['a', 1, false]],
+        ['valueE()', ' '],
+        ['valueE()', undefined],
+        ['valueED(abc:abc)', ' '],
+        ['valueN(5)', ''],
+        ['valueN(5)', 6],
+        ['valueF(5.0)', ''],
+        ['valueF(5.0)', 5.1],
+        ['valueB(true)', ''],
+        ['valueB(true)', undefined],
+        ['valueB(true)', 0],
+        ['valueB(true)', false],
+        ['valueB(true)', ['a', 1, false]],
+        ['valueB(false)', 'no-no'],
     ])('the %s should NOT match %s', (spec, mdv ) => {
         const matcher = tryParseAsMDataMatcherSpec(spec)
         expect(matcher).toBeDefined()
@@ -538,6 +554,175 @@ describe('MDataMatcher - not-empty-value', () => {
         'NOT-EMPTY-VALUE',
         'not empty value',
         'non-empty-value',
+    ])('should reject %s', (spec: string) => {
+        expect(tryParseAsMDataMatcherSpec(spec)).toBeUndefined()
+    })
+})
+
+describe('MDataMatcher - contains*() list matchers', () => {
+    it.each([
+        // contains() - text, alphanumeric comparison
+        ['contains(a)', ['a', 'b'], true],
+        ['contains(a)', ['b', 'c'], false],
+        ['contains(a)', ['A'], true],
+        ['contains(a)', [], false],
+        ['contains(a)', undefined, false],
+        ['contains(001)', ['1'], true],
+        ['contains(1)', [1, 2], true],
+        ['contains(true)', [true], true],
+        ['contains(a)', [null, 'a'], true],
+        ['contains(a)', [['a']], false],  // nested lists are ignored
+        ['contains( a)', ['a'], false],   // spaces are not trimmed
+        ['contains( a)', [' a'], true],
+        ['contains()', [''], true],
+        ['contains()', ['a'], false],
+        ['contains(a\\)b)', ['a)b'], true],
+        ['contains(a,b)', ['a,b'], true],  // the , is a regular character in contains()
+        ['contains(a,b)', ['a', 'b'], false],
+        ['contains(a:b)', ['a:b'], true],
+
+        // a single value is treated as a one-element list
+        ['contains(a)', 'a', true],
+        ['contains(a)', 'b', false],
+        ['contains()', '', true],
+        ['containsN(5)', 5, true],
+        ['containsB(true)', true, true],
+
+        // containsE() - text, true alphabetical comparison
+        ['containsE(001)', ['1'], false],
+        ['containsE(001)', ['001'], true],
+        ['containsE(a)', ['A'], true],
+
+        // containsD() and containsED() - default value for missing or empty metadata
+        ['containsD(a:a)', undefined, true],
+        ['containsD(a:b)', undefined, false],
+        ['containsD(a:a)', [], false],  // an empty list is a value
+        ['containsD(a:a)', ['b'], false],
+        ['containsD(a:a)', '', false],
+        ['containsD(a: a)', undefined, false],  // spaces are not trimmed
+        ['containsD(a\\:b:a:b)', undefined, true],
+        ['containsD(a\\:b:a:b)', ['a:b'], true],
+        ['containsED(001:1)', undefined, false],
+        ['containsED(001:001)', undefined, true],
+
+        // containsN(), containsF(), containsB()
+        ['containsN(5)', [1, 5.7], true],
+        ['containsN(5)', ['5'], true],
+        ['containsN(5)', [6], false],
+        ['containsN( 5 )', [5], true],
+        ['containsN(3000000000)', [3000000000], true],
+        ['containsF(1.5)', [1.5, 2], true],
+        ['containsF(1.5)', [1.6], false],
+        ['containsB(true)', ['yes'], true],
+        ['containsB(true)', [false, 0], false],
+        ['containsB(no)', [false], true],
+
+        // containsAny()
+        ['containsAny(a,b)', ['b'], true],
+        ['containsAny(a,b)', ['c', 'a'], true],
+        ['containsAny(a,b)', ['c'], false],
+        ['containsAny(a,b)', [], false],
+        ['containsAny(a,b)', undefined, false],
+        ['containsAny(a,b)', 'a', true],
+        ['containsAny(a)', ['a'], true],
+        ['containsAny(a, b)', ['b'], false],  // spaces are not trimmed
+        ['containsAny(a, b)', [' b'], true],
+        ['containsAny(a\\,b,c)', ['a,b'], true],
+        ['containsAny(a\\,b,c)', ['a'], false],
+        ['containsAny(a\\)b,c)', ['a)b'], true],
+        ['containsAny(01,02)', ['1'], true],
+        ['containsAnyE(01,02)', ['1'], false],
+        ['containsAnyN(1, 2 ,3)', [3], true],
+        ['containsAnyN(1,2)', [], false],
+        ['containsAnyF(1.0,2.0)', [2], true],
+        ['containsAnyB(true,false)', [0], true],
+        ['containsAnyB(true)', [0], false],
+
+        // containsAnyD() and containsAnyED()
+        ['containsAnyD(a,b:x,y)', undefined, false],
+        ['containsAnyD(a,b:b,y)', undefined, true],
+        ['containsAnyD(a,b:x,y)', ['x'], false],
+        ['containsAnyED(a:a)', undefined, true],
+        ['containsAnyD(a\\:b,c:a:b)', undefined, true],
+
+        // containsAll()
+        ['containsAll(a,b)', ['b', 'a', 'c'], true],
+        ['containsAll(a,b)', ['a'], false],
+        ['containsAll(a,b)', 'a', false],
+        ['containsAll(a,b)', [], false],
+        ['containsAll(a)', 'a', true],
+        ['containsAll(a,a)', ['a'], true],
+        ['containsAllE(a,B)', ['A', 'b'], true],
+        ['containsAllN(1,2)', [2.5, 1], true],
+        ['containsAllF(1.0,2.0)', [1], false],
+        ['containsAllB(true,false)', [true, false], true],
+        ['containsAllB(true,false)', [true], false],
+
+        // containsAllD() and containsAllED()
+        ['containsAllD(a,b:a,b)', undefined, true],
+        ['containsAllD(a,b:a)', undefined, false],
+        ['containsAllED(a,b:b,a,c)', undefined, true],
+        ['containsAllD(a,b:a,b)', ['a'], false],
+
+        // whitespaces around
+        ['  contains(a)  ', ['a'], true],
+        ['\tcontainsAll(a,b)\t', ['a', 'b'], true],
+    ])('%s evaluated against %s should give %s', (spec: string, mdv: any, result: boolean) => {
+        const matcher = tryParseAsMDataMatcherSpec(spec)
+        expect(matcher).toBeDefined()
+        expect(matcher!.m(mdv)).toBe(result)
+    })
+    it.each([
+        // malformed
+        'contains(a',
+        'contains(a))',
+        'contains(a) b',
+        'x contains(a)',
+        'containsX(a)',
+        'containsAnyX(a)',
+        'containsAny[a,b]',
+
+        // case-sensitive matcher name
+        'Contains(a)',
+        'containsany(a)',
+        'containsALL(a)',
+        'containsAnyn(1)',
+
+        // empty values in lists
+        'containsAny()',
+        'containsAny(a,)',
+        'containsAny(,a)',
+        'containsAny(a,,b)',
+        'containsAll()',
+        'containsAll(a,)',
+        'containsAnyE(a,)',
+        'containsAllE()',
+
+        // default value required and not empty
+        'containsD(a)',
+        'containsD(a:)',
+        'containsED(a:)',
+        'containsAnyD(a:)',
+        'containsAnyD(a:b,)',
+        'containsAnyD(:a)',
+        'containsAllD(a,:b)',
+        'containsAllED(a)',
+
+        // number and boolean formats
+        'containsN()',
+        'containsN(1.5)',
+        'containsN(a)',
+        'containsF(1)',
+        'containsAnyN()',
+        'containsAnyN(1,)',
+        'containsAnyN(1,,2)',
+        'containsAnyN(1;2)',
+        'containsAnyF(1,2.0)',
+        'containsAllF()',
+        'containsB(maybe)',
+        'containsB(5)',
+        'containsAnyB(true,5)',
+        'containsAllB()',
     ])('should reject %s', (spec: string) => {
         expect(tryParseAsMDataMatcherSpec(spec)).toBeUndefined()
     })

@@ -217,6 +217,130 @@ function getRangeMatcherFnFactory<T extends SNB>(specValueConverter: SpecValueCo
     }
 }
 
+// Matchers for metadata values being lists (e.g. tags or aliases)
+//    contains*(x)        - at least one element of the list is equal to x
+//    containsAny*(x,y)   - at least one element of the list is equal to x or to y
+//    containsAll*(x,y)   - the list contains x and y (in any order, other elements are allowed)
+//    A single (not list) metadata value is treated as a one-element list
+//    Elements are converted and compared in the same way as by the value*() matchers, nested lists are ignored
+//    The default value (the D and ED variants) is used if the metadata field is missing or empty (e.g. 'tags:')
+//       an empty list is a value, the default is not used for it
+// Same rules as for value*() matchers: the matcher has to be the only content of the spec, the matcher name is case-sensitive,
+//    in text values the \ is always an escape character, the ) has to be escaped and spaces are not trimmed
+//    In containsAny*() and containsAll*() the , separates the values, hence it has to be escaped: \,
+//       Empty values are not allowed, e.g. containsAny() or containsAny(a,)
+//    In containsAnyD() and containsAllD() the default value is a list in the same format, e.g. containsAnyD(a,b:x,y)
+const CONTAINS_MATCHER_REGEX = /^\s*contains\(((?:[^)\\]|\\.)*)\)\s*$/
+const CONTAINS_TRUE_ALPHABETIC_MATCHER_REGEX = /^\s*containsE\(((?:[^)\\]|\\.)*)\)\s*$/
+const CONTAINS_WITH_DEFAULT_MATCHER_REGEX = /^\s*containsD\(((?:[^):\\]|\\.)*):(?!\))((?:[^)\\]|\\.)*)\)\s*$/
+const CONTAINS_TRUE_ALPHABETIC_WITH_DEFAULT_MATCHER_REGEX = /^\s*containsED\(((?:[^):\\]|\\.)*):(?!\))((?:[^)\\]|\\.)*)\)\s*$/
+const CONTAINS_INT_MATCHER_REGEX = /^\s*containsN\(\s*([-+]?\d+(?:[eE][-+]?\d+)?)\s*\)\s*$/
+const CONTAINS_FLOAT_MATCHER_REGEX = /^\s*containsF\(\s*([-+]?\d+\.\d+(?:[eE][-+]?\d+)?)\s*\)\s*$/
+const CONTAINS_BOOL_MATCHER_REGEX = /^\s*containsB\(\s*([tT][rR][uU][eE]|[fF][aA][lL][sS][eE]|[yY][eE][sS]|[nN][oO]|\d)\s*\)\s*$/
+
+const CONTAINS_ANY_MATCHER_REGEX = /^\s*containsAny\(((?:[^)\\]|\\.)*)\)\s*$/
+const CONTAINS_ANY_TRUE_ALPHABETIC_MATCHER_REGEX = /^\s*containsAnyE\(((?:[^)\\]|\\.)*)\)\s*$/
+const CONTAINS_ANY_WITH_DEFAULT_MATCHER_REGEX = /^\s*containsAnyD\(((?:[^):\\]|\\.)*):(?!\))((?:[^)\\]|\\.)*)\)\s*$/
+const CONTAINS_ANY_TRUE_ALPHABETIC_WITH_DEFAULT_MATCHER_REGEX = /^\s*containsAnyED\(((?:[^):\\]|\\.)*):(?!\))((?:[^)\\]|\\.)*)\)\s*$/
+const CONTAINS_ANY_INT_MATCHER_REGEX = /^\s*containsAnyN\(\s*([-+]?\d+(?:[eE][-+]?\d+)?(?:\s*,\s*[-+]?\d+(?:[eE][-+]?\d+)?)*)\s*\)\s*$/
+const CONTAINS_ANY_FLOAT_MATCHER_REGEX = /^\s*containsAnyF\(\s*([-+]?\d+\.\d+(?:[eE][-+]?\d+)?(?:\s*,\s*[-+]?\d+\.\d+(?:[eE][-+]?\d+)?)*)\s*\)\s*$/
+const CONTAINS_ANY_BOOL_MATCHER_REGEX = /^\s*containsAnyB\(\s*((?:[tT][rR][uU][eE]|[fF][aA][lL][sS][eE]|[yY][eE][sS]|[nN][oO]|\d)(?:\s*,\s*(?:[tT][rR][uU][eE]|[fF][aA][lL][sS][eE]|[yY][eE][sS]|[nN][oO]|\d))*)\s*\)\s*$/
+
+const CONTAINS_ALL_MATCHER_REGEX = /^\s*containsAll\(((?:[^)\\]|\\.)*)\)\s*$/
+const CONTAINS_ALL_TRUE_ALPHABETIC_MATCHER_REGEX = /^\s*containsAllE\(((?:[^)\\]|\\.)*)\)\s*$/
+const CONTAINS_ALL_WITH_DEFAULT_MATCHER_REGEX = /^\s*containsAllD\(((?:[^):\\]|\\.)*):(?!\))((?:[^)\\]|\\.)*)\)\s*$/
+const CONTAINS_ALL_TRUE_ALPHABETIC_WITH_DEFAULT_MATCHER_REGEX = /^\s*containsAllED\(((?:[^):\\]|\\.)*):(?!\))((?:[^)\\]|\\.)*)\)\s*$/
+const CONTAINS_ALL_INT_MATCHER_REGEX = /^\s*containsAllN\(\s*([-+]?\d+(?:[eE][-+]?\d+)?(?:\s*,\s*[-+]?\d+(?:[eE][-+]?\d+)?)*)\s*\)\s*$/
+const CONTAINS_ALL_FLOAT_MATCHER_REGEX = /^\s*containsAllF\(\s*([-+]?\d+\.\d+(?:[eE][-+]?\d+)?(?:\s*,\s*[-+]?\d+\.\d+(?:[eE][-+]?\d+)?)*)\s*\)\s*$/
+const CONTAINS_ALL_BOOL_MATCHER_REGEX = /^\s*containsAllB\(\s*((?:[tT][rR][uU][eE]|[fF][aA][lL][sS][eE]|[yY][eE][sS]|[nN][oO]|\d)(?:\s*,\s*(?:[tT][rR][uU][eE]|[fF][aA][lL][sS][eE]|[yY][eE][sS]|[nN][oO]|\d))*)\s*\)\s*$/
+
+enum ListMatchingMode { ONE, ANY, ALL }
+
+// Splits a text list on not escaped commas and unescapes the elements. Returns undefined if any of the elements is empty
+const splitTextList = (s: string|undefined): Array<string>|undefined => {
+    const elements: Array<string> = ['']
+    for (const t of s?.match(/\\[^]|[^]/g) ?? []) {  // escaped characters are two-character tokens
+        if (t === ',') {
+            elements.push('')
+        } else {
+            elements[elements.length-1] += t.length === 2 ? t[1] : t
+        }
+    }
+    return elements.some((it) => it === '') ? undefined : elements
+}
+
+// Splits a list of numbers or booleans, the format is ensured by the regexp of spec
+const splitPlainList = (s: string|undefined): Array<string>|undefined => s?.split(',').map((it) => it.trim())
+
+function getListMatcherFnFactory<T extends SNB>(specValueConverter: SpecValueConverter<SorNorB<T>>, mdvConverter: MDVConverter<SorNorB<T>>, mode: ListMatchingMode, textValues: boolean): MDataMatcherFactory<T> {
+    return (specsMatch: RegExpMatchArray, compareFn: CompareFn<SorNorB<T>>): MDataMatcher|undefined => {
+        const EXPECTED_VALUES_IDX = 1 // Related to the spec regexp
+        const DEFAULT_MDATA_VALUES_FOR_EMPTY_VALUE_IDX = 2 // Related to the spec regexp
+        const parseList = (s: string|undefined): Array<string>|undefined => {
+            if (mode === ListMatchingMode.ONE) {
+                return [(textValues ? unescapeTextValue(s) : s) ?? '']
+            } else {
+                return textValues ? splitTextList(s) : splitPlainList(s)
+            }
+        }
+        const expectedValuesStrings: Array<string>|undefined = parseList(specsMatch[EXPECTED_VALUES_IDX])  // Intentionally not trimming here
+        if (expectedValuesStrings === undefined) {
+            return undefined // syntax error in spec - empty value in the list
+        }
+        const expectedValues: Array<SorNorB<T>|undefined> = expectedValuesStrings.map((it) => specValueConverter(it))
+        if (expectedValues.some((it) => it === undefined)) {
+            return undefined // syntax error in expected value in spec
+        }
+        const defaultMDataValuesSpec: string|undefined = specsMatch[DEFAULT_MDATA_VALUES_FOR_EMPTY_VALUE_IDX]
+        const defaultMDataValues: Array<string>|undefined = defaultMDataValuesSpec !== undefined ? parseList(defaultMDataValuesSpec) : undefined
+        if (defaultMDataValuesSpec !== undefined && defaultMDataValues === undefined) {
+            return undefined // syntax error in spec - empty value in the list of default values
+        }
+        return (mdataValue: MDataValueType|undefined): boolean => {
+            const mdvList: Array<any>|undefined = mdataValue === undefined ? defaultMDataValues : (Array.isArray(mdataValue) ? mdataValue : [mdataValue])
+            if (mdvList === undefined) {
+                return false // no metadata value and no default value
+            }
+            const mdvs: Array<SorNorB<T>> = mdvList
+                .map((it) => Array.isArray(it) ? undefined : mdvConverter(it))  // nested lists are ignored
+                .filter((it) => it !== undefined) as Array<SorNorB<T>>
+            const isContained = (expectedValue: SorNorB<T>|undefined): boolean => mdvs.some((mdv) => compareFn(mdv, expectedValue!) === 0)
+            return mode === ListMatchingMode.ALL ? expectedValues.every(isContained) : expectedValues.some(isContained)
+        }
+    }
+}
+
+function newStringListMatcherSpec(vc: ValueConverters, unitTestId: string, regex: RegExp, mode: ListMatchingMode, trueAlphabetical?: boolean): ValueMatcherSpec<string> {
+    return {
+        specPattern: regex,
+        valueMatcherFnFactory: getListMatcherFnFactory<string>(vc.specToStringConverter.bind(vc), vc.toStringConverter.bind(vc), mode, true /* text values */),
+        compareFn: trueAlphabetical ? CollatorTrueAlphabeticalCompare : CollatorCompare,
+        unitTestsId: unitTestId
+    }
+}
+function newNumberListMatcherSpec(vc: ValueConverters, unitTestId: string, regex: RegExp, mode: ListMatchingMode, representative: number): ValueMatcherSpec<number> {
+    const isInt: boolean = Number.isInteger(representative)
+    return {
+        specPattern: regex,
+        valueMatcherFnFactory: getListMatcherFnFactory<number>(
+            isInt ? vc.specToIntConverter.bind(vc) : vc.specToFloatConverter.bind(vc),
+            isInt ? vc.toIntConverter.bind(vc) : vc.toFloatConverter.bind(vc),
+            mode,
+            false /* not text values */
+        ),
+        compareFn: isInt ? CompareIntFn : CompareFloatFn,
+        unitTestsId: unitTestId
+    }
+}
+function newBooleanListMatcherSpec(vc: ValueConverters, unitTestId: string, regex: RegExp, mode: ListMatchingMode): ValueMatcherSpec<boolean> {
+    return {
+        specPattern: regex,
+        valueMatcherFnFactory: getListMatcherFnFactory<boolean>(vc.specToBooleanConverter.bind(vc), vc.toBooleanConverter.bind(vc), mode, false /* not text values */),
+        compareFn: CompareBoolFn,
+        unitTestsId: unitTestId
+    }
+}
+
 let valueMatchersCache: ValueMatcherSpec<SNB>[]|undefined = undefined
 
 const valueConverters = new ValueConverters()
@@ -238,6 +362,28 @@ function getValueMatchers(vc?: ValueConverters) {
         newNumberRangeMatcherSpec(vc ?? valueConverters, 'rangeN', RANGE_NUMERIC_MATCHER_REGEX_INT, 1 /* type representative */),
         newNumberRangeMatcherSpec(vc ?? valueConverters, 'rangeF', RANGE_NUMERIC_MATCHER_REGEX_FLOAT, 1.1 /* type representative */),
         newNotEmptyValueMatcherSpec('not-empty-value', NOT_EMPTY_VALUE_MATCHER_REGEX),
+        // List matchers
+        newStringListMatcherSpec(vc ?? valueConverters, 'contains', CONTAINS_MATCHER_REGEX, ListMatchingMode.ONE),
+        newStringListMatcherSpec(vc ?? valueConverters, 'containsE', CONTAINS_TRUE_ALPHABETIC_MATCHER_REGEX, ListMatchingMode.ONE, true),
+        newStringListMatcherSpec(vc ?? valueConverters, 'containsD', CONTAINS_WITH_DEFAULT_MATCHER_REGEX, ListMatchingMode.ONE),
+        newStringListMatcherSpec(vc ?? valueConverters, 'containsED', CONTAINS_TRUE_ALPHABETIC_WITH_DEFAULT_MATCHER_REGEX, ListMatchingMode.ONE, true),
+        newNumberListMatcherSpec(vc ?? valueConverters, 'containsN', CONTAINS_INT_MATCHER_REGEX, ListMatchingMode.ONE, 1 /* type representative */),
+        newNumberListMatcherSpec(vc ?? valueConverters, 'containsF', CONTAINS_FLOAT_MATCHER_REGEX, ListMatchingMode.ONE, 1.1 /* type representative */),
+        newBooleanListMatcherSpec(vc ?? valueConverters, 'containsB', CONTAINS_BOOL_MATCHER_REGEX, ListMatchingMode.ONE),
+        newStringListMatcherSpec(vc ?? valueConverters, 'containsAny', CONTAINS_ANY_MATCHER_REGEX, ListMatchingMode.ANY),
+        newStringListMatcherSpec(vc ?? valueConverters, 'containsAnyE', CONTAINS_ANY_TRUE_ALPHABETIC_MATCHER_REGEX, ListMatchingMode.ANY, true),
+        newStringListMatcherSpec(vc ?? valueConverters, 'containsAnyD', CONTAINS_ANY_WITH_DEFAULT_MATCHER_REGEX, ListMatchingMode.ANY),
+        newStringListMatcherSpec(vc ?? valueConverters, 'containsAnyED', CONTAINS_ANY_TRUE_ALPHABETIC_WITH_DEFAULT_MATCHER_REGEX, ListMatchingMode.ANY, true),
+        newNumberListMatcherSpec(vc ?? valueConverters, 'containsAnyN', CONTAINS_ANY_INT_MATCHER_REGEX, ListMatchingMode.ANY, 1 /* type representative */),
+        newNumberListMatcherSpec(vc ?? valueConverters, 'containsAnyF', CONTAINS_ANY_FLOAT_MATCHER_REGEX, ListMatchingMode.ANY, 1.1 /* type representative */),
+        newBooleanListMatcherSpec(vc ?? valueConverters, 'containsAnyB', CONTAINS_ANY_BOOL_MATCHER_REGEX, ListMatchingMode.ANY),
+        newStringListMatcherSpec(vc ?? valueConverters, 'containsAll', CONTAINS_ALL_MATCHER_REGEX, ListMatchingMode.ALL),
+        newStringListMatcherSpec(vc ?? valueConverters, 'containsAllE', CONTAINS_ALL_TRUE_ALPHABETIC_MATCHER_REGEX, ListMatchingMode.ALL, true),
+        newStringListMatcherSpec(vc ?? valueConverters, 'containsAllD', CONTAINS_ALL_WITH_DEFAULT_MATCHER_REGEX, ListMatchingMode.ALL),
+        newStringListMatcherSpec(vc ?? valueConverters, 'containsAllED', CONTAINS_ALL_TRUE_ALPHABETIC_WITH_DEFAULT_MATCHER_REGEX, ListMatchingMode.ALL, true),
+        newNumberListMatcherSpec(vc ?? valueConverters, 'containsAllN', CONTAINS_ALL_INT_MATCHER_REGEX, ListMatchingMode.ALL, 1 /* type representative */),
+        newNumberListMatcherSpec(vc ?? valueConverters, 'containsAllF', CONTAINS_ALL_FLOAT_MATCHER_REGEX, ListMatchingMode.ALL, 1.1 /* type representative */),
+        newBooleanListMatcherSpec(vc ?? valueConverters, 'containsAllB', CONTAINS_ALL_BOOL_MATCHER_REGEX, ListMatchingMode.ALL),
     ]
 }
 

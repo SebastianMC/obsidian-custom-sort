@@ -1028,6 +1028,18 @@ describe('determineSortingGroup', () => {
 			['not-empty-value', '  ', MATCHED],
 			['not-empty-value', [], NOT_MATCHED],
 
+			// list matchers
+			['contains(urgent)', ['urgent', 'work'], MATCHED],
+			['contains(urgent)', 'urgent', MATCHED],
+			['contains(urgent)', ['work'], NOT_MATCHED],
+			['contains(urgent)', [], NOT_MATCHED],
+			['containsAny(a,b)', ['b'], MATCHED],
+			['containsAll(a,b)', ['a'], NOT_MATCHED],
+			['containsAll(a,b)', ['b', 'a'], MATCHED],
+			['containsD(unread:unread)', [], NOT_MATCHED],
+			['containsN(5)', [5], MATCHED],
+			['value(a)', ['a'], NOT_MATCHED],  // value*() matchers don't match lists
+
 			// range matchers, the sample from PR #196
 			['range(,123)', 0, MATCHED],
 			['range(,123)', 122, MATCHED],
@@ -1073,6 +1085,12 @@ describe('determineSortingGroup', () => {
 				['valueED(unread:unread)', MATCHED],
 				['valueED(unread:reading)', NOT_MATCHED],
 				['not-empty-value', NOT_MATCHED],
+				['contains(unread)', NOT_MATCHED],
+				['containsAll(unread)', NOT_MATCHED],
+				['containsD(unread:unread)', MATCHED],
+				['containsAnyD(a,unread:unread)', MATCHED],
+				['containsAllD(a,b:a,b)', MATCHED],
+				['containsAllD(a,b:a)', NOT_MATCHED],
 				['range(,)', NOT_MATCHED],
 				['rangeE(,)', NOT_MATCHED],
 				['rangeN(,)', NOT_MATCHED],
@@ -1092,6 +1110,8 @@ describe('determineSortingGroup', () => {
 			['both, only folder note value matches', {[FOLDER_NOTE_PATH]: {[FIELD]: 'unread'}, [INDEX_NOTE_PATH]: {[FIELD]: 'reading'}}, 'index', 'value(unread)', NOT_MATCHED],
 			['both, false in index note has the priority', {[FOLDER_NOTE_PATH]: {[FIELD]: true}, [INDEX_NOTE_PATH]: {[FIELD]: false}}, 'index', 'valueB(false)', MATCHED],
 			['neither, no default', {}, 'index', 'value(unread)', NOT_MATCHED],
+			['list in folder note', {[FOLDER_NOTE_PATH]: {[FIELD]: ['a', 'unread']}}, 'index', 'contains(unread)', MATCHED],
+			['list in index note has the priority', {[FOLDER_NOTE_PATH]: {[FIELD]: ['unread']}, [INDEX_NOTE_PATH]: {[FIELD]: ['a']}}, 'index', 'contains(unread)', NOT_MATCHED],
 			['not-empty-value in folder note', {[FOLDER_NOTE_PATH]: {[FIELD]: 'a'}}, 'index', 'not-empty-value', MATCHED],
 			['not-empty-value, empty field in index note, value in folder note', {[FOLDER_NOTE_PATH]: {[FIELD]: 'a'}, [INDEX_NOTE_PATH]: {[FIELD]: null}}, 'index', 'not-empty-value', MATCHED],
 			['not-empty-value, empty field in both', {[FOLDER_NOTE_PATH]: {[FIELD]: null}, [INDEX_NOTE_PATH]: {[FIELD]: null}}, 'index', 'not-empty-value', NOT_MATCHED],
