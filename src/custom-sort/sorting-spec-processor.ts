@@ -1788,10 +1788,11 @@ export class SortingSpecProcessor {
 					let metadataMatcher: MDataMatcher|undefined = undefined
 					const metadataNameAndOptionalMatcherSpec = theOnly.substring(MetadataFieldIndicatorLexeme.length).trim() || undefined
 					if (metadataNameAndOptionalMatcherSpec) {
-						if (metadataNameAndOptionalMatcherSpec.indexOf(ValueMatcherLexeme) > -1) {
-							const metadataSpec = metadataNameAndOptionalMatcherSpec.split(ValueMatcherLexeme)
-							metadataFieldName = metadataSpec.shift()?.trim()
-							const metadataMatcherSpec = metadataSpec?.shift()?.trim()
+						const valueMatcherLexemeIdx = metadataNameAndOptionalMatcherSpec.indexOf(ValueMatcherLexeme)
+						if (valueMatcherLexemeIdx > -1) {
+							// Only the first occurrence of the lexeme is the separator, the next ones are part of the matcher spec
+							metadataFieldName = metadataNameAndOptionalMatcherSpec.substring(0, valueMatcherLexemeIdx).trim()
+							const metadataMatcherSpec = metadataNameAndOptionalMatcherSpec.substring(valueMatcherLexemeIdx + ValueMatcherLexeme.length).trim()
 							const hasMetadataMatcher = metadataMatcherSpec ? tryParseAsMDataMatcherSpec(metadataMatcherSpec) : undefined
 							if (hasMetadataMatcher) {
 								metadataMatcher = hasMetadataMatcher.m

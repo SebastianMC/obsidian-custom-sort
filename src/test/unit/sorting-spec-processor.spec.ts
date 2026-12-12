@@ -3221,7 +3221,27 @@ describe('SortingSpecProcessor with-metadata: ... matching:', () => {
 		expect(group).toMatchObject(expected)
 	})
 	it.each([
+		['with-metadata: f matching: value(a matching: b)', 'f', 'a matching: b'],
+		['with-metadata: f matching: value(matching:)', 'f', 'matching:'],
+		['with-metadata: f matching: valueE(x matching: y matching: z)', 'f', 'x matching: y matching: z'],
+		['with-metadata: f matching: valueD(a matching\\: b:none)', 'f', 'a matching: b'],
+		['/:files with-metadata: my field matching: value(a matching: b)', 'my field', 'a matching: b'],
+	])('should treat only the first matching: as separator in >%s<', (line: string, field: string, value: string) => {
+		const result = processor.parseSortSpecFromText(['target-folder: /', line], 'mock-folder', 'custom-name-note.md')
+		const group = result?.sortSpecByPath!['/'].groups[0]
+		expect(errorsLogger).not.toHaveBeenCalled()
+		expect(group?.type).toBe(CustomSortGroupType.HasMetadataField)
+		expect(group?.withMetadataFieldName).toBe(field)
+		expect(group?.withMetadataMatcher!(value)).toBe(true)
+		expect(group?.withMetadataMatcher!('a')).toBe(false)
+	})
+	it.each([
 		'with-metadata: status matching: value(a',
+		'with-metadata: status matching: value(x) matching: y',
+		'with-metadata: status matching: matching: value(a)',
+		'with-metadata: status matching: value(a) matching:',
+		'with-metadata: status matching:',
+		'with-metadata: status matching:   ',
 		'with-metadata: status matching: valueD(a:)',
 		'with-metadata: status matching: valueED(a:)',
 	])('should report error for >%s<', (line: string) => {
