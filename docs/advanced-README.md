@@ -537,6 +537,11 @@ Then the remaining notes (not having the `Pages` metadata) are sorted by modific
 > The `with-metadata:` keyword can be used with other specifiers like `/:files with-metadata: Pages` or `/folders with-metadata: Pages`
 > If the metadata name is omitted, the default `sort-index-value` metadata name is assumed.
 
+> NOTE
+>
+> To group by the value of metadata use the `matching:` keyword, e.g. `with-metadata: status matching: value(reading)`.
+> Exact values, ranges, lists and more are supported, see [Grouping by metadata values](manual.md#grouping-by-metadata-values) for details.
+
 [🔼 Back To Top](#table-of-contents)
 
 ## Alphabetical, Natural and True Alphabetical sorting orders

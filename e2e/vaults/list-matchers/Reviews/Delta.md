@@ -1,0 +1,5 @@
+---
+rating: ""
+---
+
+Empty string - empty

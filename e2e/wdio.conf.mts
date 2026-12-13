@@ -15,7 +15,7 @@ const assemblePlugin = () => {
     fs.copyFileSync(path.join(rootDir, "manifest.json"), path.join(pluginDir, "manifest.json"))
     fs.copyFileSync(path.join(rootDir, "styles.css"), path.join(pluginDir, "styles.css"))
     fs.copyFileSync(path.join(rootDir, "dist", "main.js"), path.join(pluginDir, "main.js"))
-    // Plugin settings: custom sorting enabled and applied without the initial delay
+    // Plugin settings: custom sorting enabled
     fs.copyFileSync(path.join(e2eDir, "plugin-data.json"), path.join(pluginDir, "data.json"))
 }
 
@@ -32,8 +32,7 @@ export const config: WebdriverIO.Config = {
         'wdio:obsidianOptions': {
             installerVersion: "earliest",
             plugins: [pluginDir],
-            // The vault is copied by the service, the original files are not modified by the tests
-            vault: path.resolve(e2eDir, "vaults", "value-matcher"),
+            // Each spec file opens its own test vault from e2e/vaults
         },
     }],
 

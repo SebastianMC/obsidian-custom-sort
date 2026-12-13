@@ -23,6 +23,14 @@ Some sections added ad-hoc, to be integrated later
     - [By regexp (expert feature)](#by-regexp-expert-feature)
     - [By wildcard](#by-wildcard)
   - [Excluding folders from custom sorting](#excluding-folders-from-custom-sorting)
+  - [Grouping by metadata values](#grouping-by-metadata-values)
+    - [Matching a single value](#matching-a-single-value)
+    - [Matching a range of values](#matching-a-range-of-values)
+    - [Matching lists of values](#matching-lists-of-values)
+    - [Matching any not empty value](#matching-any-not-empty-value)
+    - [Missing and empty values, defaults](#missing-and-empty-values-defaults)
+    - [Special characters and spaces in text values](#special-characters-and-spaces-in-text-values)
+    - [Folders](#folders)
 
 # Hints, tips & tricks
 
@@ -511,3 +519,146 @@ sorting-spec: |
   
 ---
 ```
+
+## Grouping by metadata values
+
+The `with-metadata:` keyword alone groups notes (and folders, via their folder notes) which have the specified metadata, whatever its value.
+With the `matching:` keyword you can also specify which value(s) of the metadata are expected.
+For example, to show books being read first, then the unread ones, then the completed ones:
+
+```yaml
+---
+sorting-spec: |
+  target-folder: Books
+  with-metadata: status matching: value(reading)
+  with-metadata: status matching: value(unread)
+  with-metadata: status matching: value(complete)
+---
+```
+
+The syntax is `with-metadata: <metadata name> matching: <matcher>`:
+- the metadata name can contain spaces, e.g. `with-metadata: biblio status matching: value(unread)`
+- the prefixes like `/:files`, `/folders`, `/!` or `/+` can be used as for other sorting groups, e.g. `/:files with-metadata: status matching: value(unread)`
+- the matcher has to be the only content after `matching:`, no other text is allowed. Comments go in a separate line, above
+- the names of matchers are case-sensitive, e.g. `valueN(...)` is correct while `valuen(...)` is a syntax error
+- the sorting within the group is specified as usual, in the lines below, e.g. `< a-z` or `< a-z by-metadata: status`
+
+### Matching a single value
+
+| Matcher | Matches if the metadata value is ... |
+|---|---|
+| `value(text)` | equal to `text`, case-insensitive, numbers inside are compared as numbers (`001` equals `1`) |
+| `valueS(text)` | same as `value(text)` |
+| `valueE(text)` | equal to `text`, case-insensitive, true alphabetical (`001` is not equal to `1`) |
+| `valueD(text:default)` | as `value(text)`, the `default` value is used if the metadata is missing or empty |
+| `valueED(text:default)` | as `valueE(text)`, the `default` value is used if the metadata is missing or empty |
+| `valueN(5)` | the integer `5`, decimals in metadata are cut off towards zero (`5.7` matches `valueN(5)`) |
+| `valueF(5.0)` | the number `5.0`, the value in spec requires the decimal part, e.g. `valueF(5.0)` and not `valueF(5)` |
+| `valueB(true)` | the boolean `true`. Accepted are `true`, `false`, `yes`, `no`, `1`, `0` in any case |
+
+Examples:
+- `value()` matches an empty text value, e.g. `status: ""`
+- `value(0)`, `valueN(0)` and `valueB(false)` match the values `0` and `false`, they are regular values
+- `valueN(1e3)` and `valueN( 1000 )` match `1000`, spaces are ignored for numbers and booleans
+
+### Matching a range of values
+
+| Matcher | Comparison |
+|---|---|
+| `range[a,b]` | text, case-insensitive, numbers inside are compared as numbers |
+| `rangeE[a,b]` | text, case-insensitive, true alphabetical |
+| `rangeN[1,10]` | integers, decimals in metadata are cut off towards zero |
+| `rangeF[1.0,10.0]` | numbers with the decimal part required in spec |
+
+- `[` and `]` mean an inclusive edge, `(` and `)` an exclusive one, e.g. `range[123,456)`
+- an empty edge means no limit on that side, e.g. `range(,123)` or `rangeN[20,)`
+- a reversed range, e.g. `rangeN[10,1]`, is valid but never matches anything
+- for negative numbers use `rangeN` or `rangeF`. In text ranges the `-` is a character, hence `range[-1,1]` matches `-10`
+- the spaces around the edges of text ranges are ignored: `range[ aaa , bbb )` is the same as `range[aaa,bbb)`
+
+The example from [PR #196](https://github.com/SebastianMC/obsidian-custom-sort/pull/196), with separators visualized by notes named `separator ...`:
+
+```yaml
+---
+sorting-spec: |
+  separator top
+  with-metadata: n n matching: range(,123)
+  separator 123
+  with-metadata: n n matching: range[123,456]
+  separator 456
+  with-metadata: n n matching: range(456,)
+  separator end
+---
+```
+
+### Matching lists of values
+
+For metadata being lists, e.g. `tags` or `aliases`:
+
+| Matcher | Matches if the list ... |
+|---|---|
+| `contains(x)` | contains `x` |
+| `containsAny(x,y)` | contains `x` or `y` (or both) |
+| `containsAll(x,y)` | contains `x` and `y`, in any order, other elements are allowed |
+
+Each of them has the same variants as `value(...)`: `E` (true alphabetical), `D` and `ED` (with default value), `N` (integers), `F` (decimals) and `B` (booleans).
+For example `containsE(x)`, `containsAnyD(x,y:default)`, `containsAllN(1,2)`.
+
+- a single value (not a list) is treated as a one-element list, e.g. `tags: urgent` is matched by `contains(urgent)`
+- in `containsAny(...)` and `containsAll(...)` the `,` separates the values. Empty values are not allowed, e.g. `containsAny(a,)` is a syntax error
+- in `containsAnyD(...)` and `containsAllD(...)` the default value is a list in the same format, e.g. `containsAnyD(a,b:inbox,later)`
+- the `value(...)` and `range(...)` matchers never match lists, use `contains(...)` instead
+- nested lists are ignored
+
+```yaml
+---
+sorting-spec: |
+  target-folder: Tasks
+  with-metadata: tags matching: containsAll(urgent,work)
+  with-metadata: tags matching: contains(urgent)
+  with-metadata: tags matching: containsAny(home,garden)
+---
+```
+
+### Matching any not empty value
+
+`not-empty-value` matches if the metadata is present and has a value. Empty are: no value at all (e.g. `status:`), an empty text `""` and an empty list `[]`.
+`0`, `false` and a text containing only spaces are not empty.
+
+Compare with `with-metadata: status` without `matching:`, which matches if the metadata is present, whatever its value, also empty.
+
+### Missing and empty values, defaults
+
+| Metadata in note | `value(a)` | `valueD(a:a)` | `not-empty-value` | `with-metadata:` without `matching:` |
+|---|---|---|---|---|
+| `status: a` | matches | matches | matches | matches |
+| `status: 0`, `false`, `""` | no (other value) | no (other value) | matches, except `""` | matches |
+| `status:` (no value) | no | matches (default) | no | matches |
+| no `status` metadata | no | matches (default) | no | no |
+| a list, e.g. `status: [a]` | no | no | matches, except `[]` | matches |
+
+> NOTE
+>
+> The default value is applied to all items without the metadata: notes, folders without folder notes and non-markdown files like images or canvases.
+> Hence the order of sorting groups matters. Use the prefixes to restrict a group, e.g. `/:files with-metadata: status matching: valueD(unread:unread)`
+
+### Special characters and spaces in text values
+
+- the `\` is an escape character: `\` followed by any character gives that character
+- the `)` and the `\` have to be escaped: `\)` and `\\`, e.g. `value(Done \(2024\))` matches `Done (2024)` and `value(C:\\notes)` matches `C:\notes`
+- in `valueD(...)` and similar, the first not escaped `:` separates the default value. A `:` which is part of the value has to be escaped, e.g. `valueD(10\:30:none)`. Elsewhere escaping of `:` is optional, e.g. `value(10:30)`
+- in range edges also `,` and `]` have to be escaped, in `containsAny(...)` and `containsAll(...)` also `,`
+- leading and trailing spaces are significant in text values and default values: `value( a )` matches ` a ` and not `a`. To keep a leading or trailing space in a range edge, escape it: `range[\ a, b]`
+- the `...` inside of `with-metadata:` lines is not a wildcard, e.g. `value(wait...)` matches `wait...`
+
+### Folders
+
+For folders, the metadata of their folder note is used: the note with the same name as the folder, inside of it (e.g. `Projects/Alpha/Alpha.md`).
+If the index-based folder notes are configured in the plugin settings, the metadata of the index note takes priority.
+
+> NOTE
+>
+> As for other metadata-based grouping and sorting, the order is not refreshed automatically after the metadata is changed.
+> Click the ribbon icon of the plugin, issue the command `sort on`, or reopen the vault to refresh it.
+
+[🔼 Back To Top](#table-of-contents)
