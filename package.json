@@ -3,12 +3,14 @@
 	"version": "3.2.0",
 	"description": "Custom Sort plugin for Obsidian (https://obsidian.md)",
 	"main": "main.js",
+	"packageManager": "yarn@1.22.22",
 	"scripts": {
 		"dev": "node esbuild.config.mjs",
 		"build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
 		"version": "node version-bump.mjs && git add manifest.json versions.json",
-        "test": "jest"
-    },
+		"test": "jest",
+		"test:e2e": "yarn build && wdio run ./e2e/wdio.conf.mts"
+	},
 	"keywords": [
 		"obsidian",
 		"custom sorting"
@@ -17,20 +19,26 @@
 	"repository": "https://github.com/SebastianMC/obsidian-custom-sort",
 	"license": "MIT",
 	"devDependencies": {
+		"@eslint/js": "9.30.1",
+		"@types/jest": "^28.1.2",
 		"@types/node": "^16.11.6",
-         "eslint-plugin-obsidianmd": "0.1.9",
-         "globals": "14.0.0",
-         "tslib": "2.8.1",
-         "typescript": "^5.8.3",
-         "typescript-eslint": "8.35.1",
+		"@wdio/cli": "^9",
+		"@wdio/local-runner": "^9",
+		"@wdio/mocha-framework": "^9",
+		"@wdio/spec-reporter": "^9",
 		"esbuild": "0.25.5",
 		"eslint": "^8.29.0",
-        "@eslint/js": "9.30.1",
-        "jiti": "2.6.1",
+		"eslint-plugin-obsidianmd": "0.1.9",
+		"globals": "14.0.0",
 		"jest": "^29.7.0",
+		"jiti": "2.6.1",
 		"monkey-around": "^3.0.0",
 		"obsidian": "^1.7.2",
 		"ts-jest": "^29.2.5",
-        "@types/jest": "^28.1.2"
-    }
+		"tslib": "2.8.1",
+		"typescript": "^5.8.3",
+		"typescript-eslint": "8.35.1",
+		"wdio-obsidian-service": "3.5.0",
+		"webdriverio": "^9"
+	}
 }

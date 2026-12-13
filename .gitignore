@@ -23,3 +23,7 @@ data.json
 /yarn.lock
 /.run/test.run.xml
 /.run/build.run.xml
+
+# End-to-end tests: downloaded Obsidian versions and the assembled plugin
+.obsidian-cache
+e2e/.plugin

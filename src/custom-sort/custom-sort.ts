@@ -489,16 +489,22 @@ export const determineSortingGroup = function (entry: TFile | TFolder, spec: Cus
 						const notePathToScan: string = aFile ? entry.path : `${entry.path}/${entry.name}.md`
 						let frontMatterCache: FrontMatterCache | undefined = ctx._mCache.getCache(notePathToScan)?.frontmatter
 						let hasMetadata: boolean | undefined = frontMatterCache?.hasOwnProperty(group.withMetadataFieldName)
+						let metadataValue: any = hasMetadata ? frontMatterCache?.[group.withMetadataFieldName] : undefined
 						// For folders, if index-based folder note mode, scan the index file, giving it the priority
 						if (aFolder) {
 							const indexNoteBasename = ctx?.plugin?.indexNoteBasename()
 							if (indexNoteBasename) {
 								frontMatterCache = ctx._mCache.getCache(`${entry.path}/${indexNoteBasename}.md`)?.frontmatter
 								hasMetadata = hasMetadata || frontMatterCache?.hasOwnProperty(group.withMetadataFieldName)
+								metadataValue = frontMatterCache?.[group.withMetadataFieldName] ?? metadataValue
 							}
 						}
 
-						if (hasMetadata) {
+						if (group.withMetadataMatcher) {
+							// note: invoked also when there is no metadata, because the matcher can have a default value.
+							//       Empty metadata (null) is treated as missing, whereas 0, false and '' are regular values
+							determined = group.withMetadataMatcher(metadataValue ?? undefined)
+						} else if (hasMetadata) {
 							determined = true
 						}
 					}
