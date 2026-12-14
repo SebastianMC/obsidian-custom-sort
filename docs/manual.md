@@ -672,7 +672,7 @@ With `default(...)` at the end of the `by-metadata:` order specification, such i
 ```yaml
 ---
 sorting-spec: |
-  order-asc: by-metadata: priority default(5)
+  order-asc: a-z by-metadata: priority default(5)
 ---
 ```
 
