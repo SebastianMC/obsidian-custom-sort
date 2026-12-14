@@ -2,15 +2,20 @@ import * as fs from 'fs'
 import * as path from 'path'
 import {ProblemCode, SortingSpecProcessor} from "../../custom-sort/sorting-spec-processor";
 
-// Keeps the examples of CREATE-SORTING-SPEC-WITH-AI.md in sync with the parser:
+// Keeps the examples of the documentation files in sync with the parser:
 //    each ```yaml block has to parse without errors,
 //    each ```yaml invalid:<ProblemCodeName> block has to fail with that problem code
 
-const GUIDE_PATH: string = path.join(__dirname, '..', '..', '..', 'CREATE-SORTING-SPEC-WITH-AI.md')
-const MIN_EXPECTED_EXAMPLES: number = 40  // protects against a silently broken extraction
+const REPO_ROOT: string = path.join(__dirname, '..', '..', '..')
 
-interface GuideExample {
-	lineNo: number           // line of the opening fence in the guide
+// The minimum number of examples protects against a silently broken extraction
+const DOCS: Array<[string, number]> = [
+	['CREATE-SORTING-SPEC-WITH-AI.md', 40],
+	['docs/syntax-reference.md', 6]
+]
+
+interface DocExample {
+	lineNo: number           // line of the opening fence in the document
 	expectedProblem?: string // ProblemCode name for the invalid examples
 	specLines: Array<string> // the value of sorting-spec:, as YAML would give it
 }
@@ -33,8 +38,8 @@ const extractSortingSpec = (blockLines: Array<string>): Array<string>|undefined 
 	return valueLines.map((l) => l.substring(Math.min(indentation, l.length - l.trimStart().length)))
 }
 
-const extractExamples = (guide: string): Array<GuideExample> => {
-	const examples: Array<GuideExample> = []
+const extractExamples = (guide: string): Array<DocExample> => {
+	const examples: Array<DocExample> = []
 	const lines: Array<string> = guide.split('\n')
 	let fence: {lineNo: number, info: string, lines: Array<string>}|undefined
 	lines.forEach((line: string, idx: number) => {
@@ -60,28 +65,31 @@ const extractExamples = (guide: string): Array<GuideExample> => {
 	return examples
 }
 
-const examples: Array<GuideExample> = extractExamples(fs.readFileSync(GUIDE_PATH, 'utf-8'))
+describe.each(DOCS)('Examples in %s', (docPath: string, minExpectedExamples: number) => {
+	const examples: Array<DocExample> = extractExamples(fs.readFileSync(path.join(REPO_ROOT, docPath), 'utf-8'))
 
-describe('CREATE-SORTING-SPEC-WITH-AI.md examples', () => {
 	it('should contain the expected number of examples', () => {
-		expect(examples.length).toBeGreaterThanOrEqual(MIN_EXPECTED_EXAMPLES)
+		expect(examples.length).toBeGreaterThanOrEqual(minExpectedExamples)
 	})
 	it.each(examples.map((e) => [e.lineNo, e]))('the example at line %i should contain sorting-spec:', (lineNo, e) => {
-		expect((e as GuideExample).specLines.length).toBeGreaterThan(0)
+		expect((e as DocExample).specLines.length).toBeGreaterThan(0)
 	})
 	it.each(examples.filter((e) => !e.expectedProblem).map((e) => [e.lineNo, e]))('the valid example at line %i should parse', (lineNo, e) => {
 		const processor = new SortingSpecProcessor(() => {})
-		const result = processor.parseSortSpecFromText((e as GuideExample).specLines, 'Some folder', 'sortspec.md')
+		const result = processor.parseSortSpecFromText((e as DocExample).specLines, 'Some folder', 'sortspec.md')
 		expect(processor.recentErrorMessage).toBeNull()
 		expect(result).not.toBeNull()
 	})
-	it.each(examples.filter((e) => e.expectedProblem).map((e) => [e.lineNo, e]))('the invalid example at line %i should fail with the expected problem', (lineNo, e) => {
-		const example = e as GuideExample
-		const code: ProblemCode|undefined = ProblemCode[example.expectedProblem as keyof typeof ProblemCode]
-		expect(code).toBeDefined()
-		const processor = new SortingSpecProcessor(() => {})
-		const result = processor.parseSortSpecFromText(example.specLines, 'Some folder', 'sortspec.md')
-		expect(result).toBeNull()
-		expect(processor.recentErrorMessage).toContain(`Problem: ${code}:${example.expectedProblem}`)
-	})
+	const invalidExamples = examples.filter((e) => e.expectedProblem).map((e) => [e.lineNo, e])
+	if (invalidExamples.length > 0) {
+		it.each(invalidExamples)('the invalid example at line %i should fail with the expected problem', (lineNo, e) => {
+			const example = e as DocExample
+			const code: ProblemCode|undefined = ProblemCode[example.expectedProblem as keyof typeof ProblemCode]
+			expect(code).toBeDefined()
+			const processor = new SortingSpecProcessor(() => {})
+			const result = processor.parseSortSpecFromText(example.specLines, 'Some folder', 'sortspec.md')
+			expect(result).toBeNull()
+			expect(processor.recentErrorMessage).toContain(`Problem: ${code}:${example.expectedProblem}`)
+		})
+	}
 })
