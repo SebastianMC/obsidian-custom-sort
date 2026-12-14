@@ -31,6 +31,10 @@ Some sections added ad-hoc, to be integrated later
     - [Missing and empty values, defaults](#missing-and-empty-values-defaults)
     - [Special characters and spaces in text values](#special-characters-and-spaces-in-text-values)
     - [Folders](#folders)
+  - [Default values for sorting by metadata](#default-values-for-sorting-by-metadata)
+  - [Cascading values for sorting by metadata](#cascading-values-for-sorting-by-metadata)
+    - [Cascading the secondary sorting order](#cascading-the-secondary-sorting-order)
+    - [The part of the title matched by the sorting symbol](#the-part-of-the-title-matched-by-the-sorting-symbol)
 
 # Hints, tips & tricks
 
@@ -650,6 +654,7 @@ Compare with `with-metadata: status` without `matching:`, which matches if the m
 - in range edges also `,` and `]` have to be escaped, in `containsAny(...)` and `containsAll(...)` also `,`
 - leading and trailing spaces are significant in text values and default values: `value( a )` matches ` a ` and not `a`. To keep a leading or trailing space in a range edge, escape it: `range[\ a, b]`
 - the `...` inside of `with-metadata:` lines is not a wildcard, e.g. `value(wait...)` matches `wait...`
+- the `\` is an escape character also in the metadata name of `with-metadata:` and `by-metadata:`, e.g. `with-metadata: Smith\, John` or `< a-z by-metadata: C:\\notes`. A `\` which is part of the metadata name has to be escaped: `\\`
 
 ### Folders
 
@@ -660,5 +665,121 @@ If the index-based folder notes are configured in the plugin settings, the metad
 >
 > As for other metadata-based grouping and sorting, the order is not refreshed automatically after the metadata is changed.
 > Click the ribbon icon of the plugin, issue the command `sort on`, or reopen the vault to refresh it.
+
+[🔼 Back To Top](#table-of-contents)
+
+## Default values for sorting by metadata
+
+By default, items without the metadata used for sorting go after the items with the metadata (or before them, for the reverse order).
+With `default(...)` at the end of the `by-metadata:` order specification, such items are sorted as if they had the specified value:
+
+```yaml
+---
+sorting-spec: |
+  order-asc: a-z by-metadata: priority default(5)
+---
+```
+
+Notes with `priority: 1` ... `priority: 4` go first, then the notes with `priority: 5` together with the notes without `priority`, then the notes with higher priorities.
+
+- the default value is used if the metadata is missing or has no value (e.g. `priority:`). An empty text `""` is a value, the default is not used for it
+- the elements of the order specification go in this order: `by-metadata:`, the metadata name, `using-extractor:` with the extractor, `default(...)`. Any text after `default(...)` is reported as an error:
+  `> a-z by-metadata: created using-extractor: date(dd/mm/yyyy) default(01/01/2000)`
+- the default value is treated as a raw metadata value, hence the value extractor is applied to it as well. Write it in the same format as the actual metadata values
+- each sorting level has its own default value, e.g. `< a-z by-metadata: priority default(5), < a-z by-metadata: title default(zzz)`
+- `default(...)` can be used without the metadata name, it then applies to the default metadata `sort-index-value`: `< a-z by-metadata: default(5)`
+- `default(...)` is recognized only at the beginning of the text after `by-metadata:` or after a not escaped space, e.g. in `by-metadata: mydefault(5)` and in `by-metadata: my\ default(5)` the `mydefault(5)` and `my default(5)` are the metadata names
+- in the metadata name the `\` is an escape character, the same as in the default value, e.g. a `,` in the name has to be escaped: `< a-z by-metadata: Smith\, John default(x)`
+- the default value can't be empty. The same rules for special characters and spaces apply as for [text values in matchers](#special-characters-and-spaces-in-text-values): `\` is an escape character, `)` and `\` have to be escaped, leading and trailing spaces are significant
+- a `,` in the default value has to be escaped as `\,`, otherwise it separates the sorting levels, e.g. `< a-z by-metadata: author default(Smith\, John)`
+- limitation: the default value can't contain `//` (it starts a comment)
+- the default value is applied to all items of the group sorted by the metadata: notes, folders without folder notes and non-markdown files like images or canvases
+
+> NOTE
+>
+> The default value is compared in the same way as the actual metadata values: with `a-z` numbers inside of values are compared numerically (`5` before `10`), with `true a-z` the values are compared as text (`10` before `5`)
+
+[🔼 Back To Top](#table-of-contents)
+
+## Cascading values for sorting by metadata
+
+When the metadata used for sorting is missing, the value can be taken from another metadata, from the title of the item or from a default value.
+Such fallback values, called cascade steps, are specified in the lines below the `by-metadata:` order line, each line indented deeper than the line before it:
+
+```yaml
+---
+sorting-spec: |
+  order-asc: a-z by-metadata: title-override
+    order-asc: a-z by-metadata: alt-title
+      order-asc: a-z
+---
+```
+
+Each note is sorted by its `title-override`. If a note doesn't have it, its `alt-title` is used, and if that one is missing too, the title of the note.
+All notes are sorted together, by the values found: a note with `title-override: m` goes between notes titled `Lemon` and `Nectarine`.
+This is different from the secondary sorting order (after `,`), which only sorts the items with equal values.
+
+A cascade step can be:
+- another metadata: `< a-z by-metadata: alt-title`, with optional `using-extractor:` and `default(...)`, as for the order line
+- the part of the title matched by the sorting symbol: `< a-z by-sorting-symbol`, see [below](#the-part-of-the-title-matched-by-the-sorting-symbol)
+- the title of the item: `< a-z`, or `< a-z.` for the title with the file extension
+- a constant value: `default(zzz)`. Items without any of the metadata are sorted as if they had this value
+
+The rules:
+- each cascade step has to be indented deeper than the line before it, at least by one space. A cascade step with the same indentation as the previous step is reported as an error
+- the cascade steps go directly below the order line, at folder level and at group level. Empty lines and comments in between are allowed
+- only the `by-metadata:` and `by-sorting-symbol` orders can be cascaded. A cascade under e.g. `> modified` is reported as an error
+- the order name and the direction in a cascade step are optional. They can be specified, yet they have to be the same as in the order line, e.g. under `> a-z by-metadata: rank` use `> a-z by-metadata: alt-rank`, `> by-metadata: alt-rank`, `sorting: by-metadata: alt-rank` or `> a-z`. The `a-z` and `a-z.` are treated as the same order
+- the items are compared in the same way regardless of where their value comes from, as specified by the order line
+- a step which always provides a value ends the cascade: the title, `default(...)` alone or `by-metadata:` with `default(...)`. Any cascade step after it would never be used and is reported as an error
+- a cascade step starting with `default(` is recognized without the order lexeme, the same as when written as e.g. `< default(zzz)` or `< a-z default(zzz)`
+
+### Cascading the secondary sorting order
+
+An order line can specify two sorting levels, separated by `,`. Each cascade step can also specify two levels and each level is cascaded independently.
+To cascade only the secondary level, start the cascade step with `,` (empty primary level):
+
+```yaml
+---
+sorting-spec: |
+  /:files
+    < a-z by-metadata: series, > a-z by-metadata: volume
+      < by-metadata: collection, > by-metadata: part
+        , default(0)
+---
+```
+
+Notes are sorted by `series` (or by `collection` when missing). Notes with equal values are sorted by `volume` in reverse order, then by `part` when `volume` is missing, and by `0` when both are missing.
+
+### The part of the title matched by the sorting symbol
+
+With `by-sorting-symbol` the value used for sorting is the part of the title matched by the sorting symbol of the group, e.g. by `\d+` or `\[dd-Mmm-yyyy]`.
+If the group has no sorting symbol, there is no value, the same as for missing metadata. Hence `by-sorting-symbol` doesn't end a cascade and can be followed by other cascade steps.
+
+For example, to sort notes by the date in the title, and the notes without a date in the title by the date in the `timestamp` metadata, all together:
+
+```yaml
+---
+sorting-spec: |
+  /+ ... \[Mmm-dd-yyyy]
+  /+ \[dd-Mmm-yyyy] ...
+  /+ with-metadata: timestamp
+    > a-z by-sorting-symbol
+      > by-metadata: timestamp using-extractor: date(dd/mm/yyyy)
+---
+```
+
+The notes like `Meeting Mar-05-2024` and `12-Jan-2024 Notes` are sorted by the date in the title, even if they have `timestamp` in metadata.
+The notes matched only by `with-metadata: timestamp` are sorted by the `timestamp`. The dates from the title and from the `date(...)` extractor have the same format, hence they are compared correctly.
+
+- `by-sorting-symbol` can be used in the order line and as a cascade step, at both sorting levels, with the same orders as `by-metadata:`: alphabetical, unicode or excel-base26
+- with `a-z.` the value includes the file extension
+- without a cascade, the items without the matched part go after the others (or before them, for the reverse order)
+- `using-extractor:` and `default(...)` can't follow `by-sorting-symbol`. For a fallback value use a `default(...)` cascade step
+- the [combined sorting groups](#combining-sorting-groups) share the sorting order, cascade included. The value comes from the sorting symbol of the group which matched the item
+
+> NOTE
+>
+> In a `sorting-spec: |` YAML entry the indentation is made of spaces, tabs are not allowed by YAML
 
 [🔼 Back To Top](#table-of-contents)

@@ -30,7 +30,7 @@ import {
 	BookmarksPluginInterface
 } from "../utils/BookmarksCorePluginSignature";
 import {CustomSortPluginAPI} from "../custom-sort-plugin";
-import {MDataExtractor} from "./mdata-extractors";
+import {OrdersOfTitleWithFileExt} from "./orders-of-title-with-file-ext";
 
 export interface ProcessingContext {
 	// For internal transient use
@@ -93,7 +93,6 @@ export type PlainFileOnlySorterFn = (a: TFile, b: TFile) => number
 export type CollatorCompareFn = (a: string, b: string) => number
 
 // Syntax sugar
-const TrueAlphabetical: boolean = true
 const ReverseOrder: boolean = true
 const StraightOrder: boolean = false
 
@@ -109,15 +108,32 @@ export const getMdata = (it: FolderItemForSorting, mdataId?: SortingLevelId) => 
 	}
 }
 
-export const sorterByMetadataField = (reverseOrder?: boolean, trueAlphabetical?: boolean, sortLevelId?: SortingLevelId): SorterFn => {
-	const collatorCompareFn: CollatorCompareFn = trueAlphabetical ? CollatorTrueAlphabeticalCompare : CollatorCompare
+// The code point order of the 'vsc-unicode' sorting, here applied to metadata values
+export const VscUnicodeCompare: CollatorCompareFn = (a: string, b: string) => (a === b) ? EQUAL_OR_UNCOMPARABLE : (a < b ? -1 : 1)
+
+// The order of Excel column names: a ... z, aa ... zz, aaa ... zzz
+//    case-insensitive, only the first EXCEL_BASE26_MAX_LENGTH characters matter, further ones have no influence on the order
+//    A shorter text goes first, texts of equal length are compared alphabetically. Characters other than letters are compared in the same way
+export const EXCEL_BASE26_MAX_LENGTH: number = 3
+export const ExcelBase26Compare: CollatorCompareFn = (a: string, b: string) => {
+	const aKey: string = a.substring(0, EXCEL_BASE26_MAX_LENGTH).toLowerCase()
+	const bKey: string = b.substring(0, EXCEL_BASE26_MAX_LENGTH).toLowerCase()
+	if (aKey.length !== bKey.length) {
+		return aKey.length < bKey.length ? -1 : 1
+	}
+	return CollatorTrueAlphabeticalCompare(aKey, bKey)
+}
+
+export const sorterByMetadataField = (reverseOrder?: boolean, sortLevelId?: SortingLevelId, compareFn?: CollatorCompareFn): SorterFn => {
+	const collatorCompareFn: CollatorCompareFn = compareFn ?? CollatorCompare
 	return (a: FolderItemForSorting, b: FolderItemForSorting) => {
 		let [amdata, bmdata] = [getMdata(a, sortLevelId), getMdata(b, sortLevelId)]
 		if (reverseOrder) {
 			[amdata, bmdata] = [bmdata, amdata]
 		}
 		if (amdata!==undefined && bmdata!==undefined) {
-			const sortResult: number = collatorCompareFn(amdata, bmdata)
+			// Metadata values can be also numbers, booleans or lists - compared as their text representation
+			const sortResult: number = collatorCompareFn(String(amdata), String(bmdata))
 			return sortResult
 		}
 		// Item with metadata goes before the w/o metadata
@@ -128,22 +144,23 @@ export const sorterByMetadataField = (reverseOrder?: boolean, trueAlphabetical?:
 	}
 }
 
-export const sorterByBookmarkOrder:(reverseOrder?: boolean, trueAlphabetical?: boolean) => SorterFn = (reverseOrder: boolean) => {
-	return (a: FolderItemForSorting, b: FolderItemForSorting) => {
-		if (reverseOrder) {
-			[a, b] = [b, a]
-		}
-		if (a.bookmarkedIdx && b.bookmarkedIdx) {
-			// By design the bookmark idx is unique per each item, so no need for secondary sorting if they are equal
-			return a.bookmarkedIdx - b.bookmarkedIdx
-		}
-		// Item with bookmark order goes before the w/o bookmark info
-		if (a.bookmarkedIdx) return reverseOrder ? 1 : -1
-		if (b.bookmarkedIdx) return reverseOrder ? -1 : 1
+export const sorterByBookmarkOrder:(reverseOrder?: boolean) => SorterFn =
+	(reverseOrder?: boolean) => {
+		return (a: FolderItemForSorting, b: FolderItemForSorting) => {
+			if (reverseOrder) {
+				[a, b] = [b, a]
+			}
+			if (a.bookmarkedIdx && b.bookmarkedIdx) {
+				// By design the bookmark idx is unique per each item, so no need for secondary sorting if they are equal
+				return a.bookmarkedIdx - b.bookmarkedIdx
+			}
+			// Item with bookmark order goes before the w/o bookmark info
+			if (a.bookmarkedIdx) return reverseOrder ? 1 : -1
+			if (b.bookmarkedIdx) return reverseOrder ? -1 : 1
 
-		return EQUAL_OR_UNCOMPARABLE
+			return EQUAL_OR_UNCOMPARABLE
+		}
 	}
-}
 
 export const sorterByFolderCDate:(reverseOrder?: boolean) => SorterFn = (reverseOrder?: boolean) => {
 	return (a: FolderItemForSorting, b: FolderItemForSorting) => {
@@ -208,10 +225,16 @@ const Sorters: { [key in CustomSortOrder]: SorterFn } = {
 	[CustomSortOrder.byCreatedTimeReverse]: (a: FIFS, b: FIFS) => (a.isFolder && b.isFolder) ? CollatorCompare(a.sortString, b.sortString) : (b.ctime - a.ctime),
 	[CustomSortOrder.byCreatedTimeReverseAdvanced]: sorterByFolderCDate(true),
 	[CustomSortOrder.byCreatedTimeReverseAdvancedRecursive]: sorterByFolderCDate(true),
-	[CustomSortOrder.byMetadataFieldAlphabetical]: sorterByMetadataField(StraightOrder, !TrueAlphabetical, SortingLevelId.forPrimary),
-	[CustomSortOrder.byMetadataFieldTrueAlphabetical]: sorterByMetadataField(StraightOrder, TrueAlphabetical, SortingLevelId.forPrimary),
-	[CustomSortOrder.byMetadataFieldAlphabeticalReverse]: sorterByMetadataField(ReverseOrder, !TrueAlphabetical, SortingLevelId.forPrimary),
-	[CustomSortOrder.byMetadataFieldTrueAlphabeticalReverse]: sorterByMetadataField(ReverseOrder, TrueAlphabetical, SortingLevelId.forPrimary),
+	[CustomSortOrder.byMetadataFieldAlphabetical]: sorterByMetadataField(StraightOrder, SortingLevelId.forPrimary, CollatorCompare),
+	[CustomSortOrder.byMetadataFieldTrueAlphabetical]: sorterByMetadataField(StraightOrder, SortingLevelId.forPrimary, CollatorTrueAlphabeticalCompare),
+	[CustomSortOrder.byMetadataFieldAlphabeticalReverse]: sorterByMetadataField(ReverseOrder, SortingLevelId.forPrimary, CollatorCompare),
+	[CustomSortOrder.byMetadataFieldTrueAlphabeticalReverse]: sorterByMetadataField(ReverseOrder, SortingLevelId.forPrimary, CollatorTrueAlphabeticalCompare),
+	[CustomSortOrder.byMetadataFieldVscUnicode]: sorterByMetadataField(StraightOrder, SortingLevelId.forPrimary, VscUnicodeCompare),
+	[CustomSortOrder.byMetadataFieldVscUnicodeReverse]: sorterByMetadataField(ReverseOrder, SortingLevelId.forPrimary, VscUnicodeCompare),
+	[CustomSortOrder.byMetadataFieldVscUnicodeNatural]: sorterByMetadataField(StraightOrder, SortingLevelId.forPrimary, CollatorCompareVscNatural),
+	[CustomSortOrder.byMetadataFieldVscUnicodeNaturalReverse]: sorterByMetadataField(ReverseOrder, SortingLevelId.forPrimary, CollatorCompareVscNatural),
+	[CustomSortOrder.byMetadataFieldExcelBase26]: sorterByMetadataField(StraightOrder, SortingLevelId.forPrimary, ExcelBase26Compare),
+	[CustomSortOrder.byMetadataFieldExcelBase26Reverse]: sorterByMetadataField(ReverseOrder, SortingLevelId.forPrimary, ExcelBase26Compare),
 	[CustomSortOrder.byBookmarkOrder]: sorterByBookmarkOrder(StraightOrder),
 	[CustomSortOrder.byBookmarkOrderReverse]: sorterByBookmarkOrder(ReverseOrder),
 	[CustomSortOrder.fileFirst]: (a: FIFS, b: FIFS) => (a.isFolder === b.isFolder) ? EQUAL_OR_UNCOMPARABLE : (a.isFolder ? 1 : -1),
@@ -220,6 +243,8 @@ const Sorters: { [key in CustomSortOrder]: SorterFn } = {
 	[CustomSortOrder.vscUnicodeReverse]: (a: FIFS, b: FIFS) => (a.sortString === b.sortString) ? EQUAL_OR_UNCOMPARABLE : (b.sortString < a.sortString ? -1 : 1),
 	[CustomSortOrder.vscUnicodeNatural]: (a: FIFS, b: FIFS) => CollatorCompareVscNatural(a.sortStringWithExt, b.sortStringWithExt),
 	[CustomSortOrder.vscUnicodeNaturalReverse]: (a: FIFS, b: FIFS) => CollatorCompareVscNatural(b.sortStringWithExt, a.sortStringWithExt),
+	[CustomSortOrder.excelBase26]: (a: FIFS, b: FIFS) => ExcelBase26Compare(a.sortString, b.sortString),
+	[CustomSortOrder.excelBase26Reverse]: (a: FIFS, b: FIFS) => ExcelBase26Compare(b.sortString, a.sortString),
 
 	// A fallback entry which should not be used - the getSorterFor() function below should protect against it
 	[CustomSortOrder.standardObsidian]: (a: FIFS, b: FIFS) => CollatorCompare(a.sortString, b.sortString),
@@ -227,24 +252,42 @@ const Sorters: { [key in CustomSortOrder]: SorterFn } = {
 
 // Some sorters are different when used in primary vs. secondary sorting order
 const SortersForSecondary: { [key in CustomSortOrder]?: SorterFn } = {
-	[CustomSortOrder.byMetadataFieldAlphabetical]: sorterByMetadataField(StraightOrder, !TrueAlphabetical, SortingLevelId.forSecondary),
-	[CustomSortOrder.byMetadataFieldTrueAlphabetical]: sorterByMetadataField(StraightOrder, TrueAlphabetical, SortingLevelId.forSecondary),
-	[CustomSortOrder.byMetadataFieldAlphabeticalReverse]: sorterByMetadataField(ReverseOrder, !TrueAlphabetical, SortingLevelId.forSecondary),
-	[CustomSortOrder.byMetadataFieldTrueAlphabeticalReverse]: sorterByMetadataField(ReverseOrder, TrueAlphabetical, SortingLevelId.forSecondary)
+	[CustomSortOrder.byMetadataFieldAlphabetical]: sorterByMetadataField(StraightOrder, SortingLevelId.forSecondary, CollatorCompare),
+	[CustomSortOrder.byMetadataFieldTrueAlphabetical]: sorterByMetadataField(StraightOrder, SortingLevelId.forSecondary, CollatorTrueAlphabeticalCompare),
+	[CustomSortOrder.byMetadataFieldAlphabeticalReverse]: sorterByMetadataField(ReverseOrder, SortingLevelId.forSecondary, CollatorCompare),
+	[CustomSortOrder.byMetadataFieldTrueAlphabeticalReverse]: sorterByMetadataField(ReverseOrder, SortingLevelId.forSecondary, CollatorTrueAlphabeticalCompare),
+	[CustomSortOrder.byMetadataFieldVscUnicode]: sorterByMetadataField(StraightOrder, SortingLevelId.forSecondary, VscUnicodeCompare),
+	[CustomSortOrder.byMetadataFieldVscUnicodeReverse]: sorterByMetadataField(ReverseOrder, SortingLevelId.forSecondary, VscUnicodeCompare),
+	[CustomSortOrder.byMetadataFieldVscUnicodeNatural]: sorterByMetadataField(StraightOrder, SortingLevelId.forSecondary, CollatorCompareVscNatural),
+	[CustomSortOrder.byMetadataFieldVscUnicodeNaturalReverse]: sorterByMetadataField(ReverseOrder, SortingLevelId.forSecondary, CollatorCompareVscNatural),
+	[CustomSortOrder.byMetadataFieldExcelBase26]: sorterByMetadataField(StraightOrder, SortingLevelId.forSecondary, ExcelBase26Compare),
+	[CustomSortOrder.byMetadataFieldExcelBase26Reverse]: sorterByMetadataField(ReverseOrder, SortingLevelId.forSecondary, ExcelBase26Compare),
 };
 
 const SortersForDerivedPrimary: { [key in CustomSortOrder]?: SorterFn } = {
-	[CustomSortOrder.byMetadataFieldAlphabetical]: sorterByMetadataField(StraightOrder, !TrueAlphabetical, SortingLevelId.forDerivedPrimary),
-	[CustomSortOrder.byMetadataFieldTrueAlphabetical]: sorterByMetadataField(StraightOrder, TrueAlphabetical, SortingLevelId.forDerivedPrimary),
-	[CustomSortOrder.byMetadataFieldAlphabeticalReverse]: sorterByMetadataField(ReverseOrder, !TrueAlphabetical, SortingLevelId.forDerivedPrimary),
-	[CustomSortOrder.byMetadataFieldTrueAlphabeticalReverse]: sorterByMetadataField(ReverseOrder, TrueAlphabetical, SortingLevelId.forDerivedPrimary)
+	[CustomSortOrder.byMetadataFieldAlphabetical]: sorterByMetadataField(StraightOrder, SortingLevelId.forDerivedPrimary, CollatorCompare),
+	[CustomSortOrder.byMetadataFieldTrueAlphabetical]: sorterByMetadataField(StraightOrder, SortingLevelId.forDerivedPrimary, CollatorTrueAlphabeticalCompare),
+	[CustomSortOrder.byMetadataFieldAlphabeticalReverse]: sorterByMetadataField(ReverseOrder, SortingLevelId.forDerivedPrimary, CollatorCompare),
+	[CustomSortOrder.byMetadataFieldTrueAlphabeticalReverse]: sorterByMetadataField(ReverseOrder, SortingLevelId.forDerivedPrimary, CollatorTrueAlphabeticalCompare),
+	[CustomSortOrder.byMetadataFieldVscUnicode]: sorterByMetadataField(StraightOrder, SortingLevelId.forDerivedPrimary, VscUnicodeCompare),
+	[CustomSortOrder.byMetadataFieldVscUnicodeReverse]: sorterByMetadataField(ReverseOrder, SortingLevelId.forDerivedPrimary, VscUnicodeCompare),
+	[CustomSortOrder.byMetadataFieldVscUnicodeNatural]: sorterByMetadataField(StraightOrder, SortingLevelId.forDerivedPrimary, CollatorCompareVscNatural),
+	[CustomSortOrder.byMetadataFieldVscUnicodeNaturalReverse]: sorterByMetadataField(ReverseOrder, SortingLevelId.forDerivedPrimary, CollatorCompareVscNatural),
+	[CustomSortOrder.byMetadataFieldExcelBase26]: sorterByMetadataField(StraightOrder, SortingLevelId.forDerivedPrimary, ExcelBase26Compare),
+	[CustomSortOrder.byMetadataFieldExcelBase26Reverse]: sorterByMetadataField(ReverseOrder, SortingLevelId.forDerivedPrimary, ExcelBase26Compare),
 };
 
 const SortersForDerivedSecondary: { [key in CustomSortOrder]?: SorterFn } = {
-	[CustomSortOrder.byMetadataFieldAlphabetical]: sorterByMetadataField(StraightOrder, !TrueAlphabetical, SortingLevelId.forDerivedSecondary),
-	[CustomSortOrder.byMetadataFieldTrueAlphabetical]: sorterByMetadataField(StraightOrder, TrueAlphabetical, SortingLevelId.forDerivedSecondary),
-	[CustomSortOrder.byMetadataFieldAlphabeticalReverse]: sorterByMetadataField(ReverseOrder, !TrueAlphabetical, SortingLevelId.forDerivedSecondary),
-	[CustomSortOrder.byMetadataFieldTrueAlphabeticalReverse]: sorterByMetadataField(ReverseOrder, TrueAlphabetical, SortingLevelId.forDerivedSecondary)
+	[CustomSortOrder.byMetadataFieldAlphabetical]: sorterByMetadataField(StraightOrder, SortingLevelId.forDerivedSecondary, CollatorCompare),
+	[CustomSortOrder.byMetadataFieldTrueAlphabetical]: sorterByMetadataField(StraightOrder, SortingLevelId.forDerivedSecondary, CollatorTrueAlphabeticalCompare),
+	[CustomSortOrder.byMetadataFieldAlphabeticalReverse]: sorterByMetadataField(ReverseOrder, SortingLevelId.forDerivedSecondary, CollatorCompare),
+	[CustomSortOrder.byMetadataFieldTrueAlphabeticalReverse]: sorterByMetadataField(ReverseOrder, SortingLevelId.forDerivedSecondary, CollatorTrueAlphabeticalCompare),
+	[CustomSortOrder.byMetadataFieldVscUnicode]: sorterByMetadataField(StraightOrder, SortingLevelId.forDerivedSecondary, VscUnicodeCompare),
+	[CustomSortOrder.byMetadataFieldVscUnicodeReverse]: sorterByMetadataField(ReverseOrder, SortingLevelId.forDerivedSecondary, VscUnicodeCompare),
+	[CustomSortOrder.byMetadataFieldVscUnicodeNatural]: sorterByMetadataField(StraightOrder, SortingLevelId.forDerivedSecondary, CollatorCompareVscNatural),
+	[CustomSortOrder.byMetadataFieldVscUnicodeNaturalReverse]: sorterByMetadataField(ReverseOrder, SortingLevelId.forDerivedSecondary, CollatorCompareVscNatural),
+	[CustomSortOrder.byMetadataFieldExcelBase26]: sorterByMetadataField(StraightOrder, SortingLevelId.forDerivedSecondary, ExcelBase26Compare),
+	[CustomSortOrder.byMetadataFieldExcelBase26Reverse]: sorterByMetadataField(ReverseOrder, SortingLevelId.forDerivedSecondary, ExcelBase26Compare),
 };
 
 // OS - Obsidian Sort
@@ -352,9 +395,21 @@ const isFolder = (entry: TAbstractFile) => {
 	return !!((entry as any).isRoot);
 }
 
+const ByMetadataOrders: Set<CustomSortOrder> = new Set<CustomSortOrder>([
+	CustomSortOrder.byMetadataFieldAlphabetical,
+	CustomSortOrder.byMetadataFieldAlphabeticalReverse,
+	CustomSortOrder.byMetadataFieldTrueAlphabetical,
+	CustomSortOrder.byMetadataFieldTrueAlphabeticalReverse,
+	CustomSortOrder.byMetadataFieldVscUnicode,
+	CustomSortOrder.byMetadataFieldVscUnicodeReverse,
+	CustomSortOrder.byMetadataFieldVscUnicodeNatural,
+	CustomSortOrder.byMetadataFieldVscUnicodeNaturalReverse,
+	CustomSortOrder.byMetadataFieldExcelBase26,
+	CustomSortOrder.byMetadataFieldExcelBase26Reverse,
+])
+
 const isByMetadata = (order: CustomSortOrder | undefined) => {
-	return order === CustomSortOrder.byMetadataFieldAlphabetical || order === CustomSortOrder.byMetadataFieldAlphabeticalReverse ||
-	       order === CustomSortOrder.byMetadataFieldTrueAlphabetical || order === CustomSortOrder.byMetadataFieldTrueAlphabeticalReverse
+	return order !== undefined && ByMetadataOrders.has(order)
 }
 
 // IMPORTANT: do not change the value of below constants
@@ -380,14 +435,35 @@ export const matchGroupRegex = (theRegex: RegExpSpec, nameForMatching: string): 
 	return [false, undefined, undefined]
 }
 
-const mdataValueFromFMCaches = (mdataFieldName: string, mdataExtractor?: MDataExtractor, fc?: FrontMatterCache, fcPrio?: FrontMatterCache): any => {
-	let prioValue = undefined
-	if (fcPrio) {
-		prioValue = fcPrio?.[mdataFieldName]
-	}
+// The value of the by-metadata: or by-sorting-symbol sorting and its cascade steps (if any), consulted in sequence until a value is found
+//    A step is by-metadata: (metadata name empty -> defaultMdataFieldName), by-sorting-symbol (a value only if a sorting symbol matched),
+//    the title or a default(...) alone
+const mdataValueFromFMCaches = (sorting: CustomSort, defaultMdataFieldName: string, sortString: string, sortStringWithExt: string, sortingSymbolMatched: boolean, fc?: FrontMatterCache, fcPrio?: FrontMatterCache): any => {
+	for (const step of [sorting, ...(sorting.cascade ?? [])]) {
+		let value: any
+		if (step.defaultValueOnly) {
+			value = step.metadataDefaultValue
+		} else if (step.bySortingSymbol) {
+			value = sortingSymbolMatched ? (step.sortingSymbolWithFileExt ? sortStringWithExt : sortString) : undefined
+		} else if (!isByMetadata(step.order)) {
+			value = OrdersOfTitleWithFileExt.has(step.order) ? sortStringWithExt : sortString
+		} else {
+			const mdataFieldName: string = step.byMetadata || defaultMdataFieldName
+			let prioValue = undefined
+			if (fcPrio) {
+				prioValue = fcPrio?.[mdataFieldName]
+			}
 
-	const rawMDataValue = prioValue ?? fc?.[mdataFieldName]
-	return mdataExtractor ? mdataExtractor(rawMDataValue) : rawMDataValue
+			// The default value is used if the metadata field is missing or has no value (e.g. 'priority:')
+			//    It is treated as a raw metadata value, hence the extractor (if any) is applied to it as well
+			const rawMDataValue = prioValue ?? fc?.[mdataFieldName] ?? step.metadataDefaultValue
+			value = step.metadataValueExtractor ? step.metadataValueExtractor(rawMDataValue) : rawMDataValue
+		}
+		if (value !== undefined && value !== null) {
+			return value
+		}
+	}
+	return undefined
 }
 
 export const determineSortingGroup = function (entry: TFile | TFolder, spec: CustomSortSpec, ctx?: ProcessingContext): FolderItemForSorting {
@@ -589,28 +665,43 @@ export const determineSortingGroup = function (entry: TFile | TFolder, spec: Cus
 						prioFrontMatterCache = ctx._mCache.getCache(`${entry.path}/${indexNoteBasename}.md`)?.frontmatter
 					}
 				}
+				const sortString: string = derivedText ?? basename
+				const sortStringWithExt: string = derivedText ? derivedTextWithExt! : entry.name
+				const sortingSymbolMatched: boolean = !!derivedText
 				if (isPrimaryOrderByMetadata) metadataValueToSortBy =
 					mdataValueFromFMCaches (
-						group.sorting!.byMetadata || group.withMetadataFieldName || DEFAULT_METADATA_FIELD_FOR_SORTING,
-						group.sorting!.metadataValueExtractor,
+						group.sorting!,
+						group.withMetadataFieldName || DEFAULT_METADATA_FIELD_FOR_SORTING,
+						sortString,
+						sortStringWithExt,
+						sortingSymbolMatched,
 						frontMatterCache,
 						prioFrontMatterCache)
 				if (isSecondaryOrderByMetadata) metadataValueSecondaryToSortBy =
 					mdataValueFromFMCaches (
-						group.secondarySorting!.byMetadata || group.withMetadataFieldName || DEFAULT_METADATA_FIELD_FOR_SORTING,
-						group.secondarySorting!.metadataValueExtractor,
+						group.secondarySorting!,
+						group.withMetadataFieldName || DEFAULT_METADATA_FIELD_FOR_SORTING,
+						sortString,
+						sortStringWithExt,
+						sortingSymbolMatched,
 						frontMatterCache,
 						prioFrontMatterCache)
 				if (isDerivedPrimaryByMetadata) metadataValueDerivedPrimaryToSortBy =
 					mdataValueFromFMCaches (
-						spec.defaultSorting!.byMetadata || DEFAULT_METADATA_FIELD_FOR_SORTING,
-						spec.defaultSorting!.metadataValueExtractor,
+						spec.defaultSorting!,
+						DEFAULT_METADATA_FIELD_FOR_SORTING,
+						sortString,
+						sortStringWithExt,
+						sortingSymbolMatched,
 						frontMatterCache,
 						prioFrontMatterCache)
 				if (isDerivedSecondaryByMetadata) metadataValueDerivedSecondaryToSortBy =
 					mdataValueFromFMCaches (
-						spec.defaultSecondarySorting!.byMetadata || DEFAULT_METADATA_FIELD_FOR_SORTING,
-						spec.defaultSecondarySorting!.metadataValueExtractor,
+						spec.defaultSecondarySorting!,
+						DEFAULT_METADATA_FIELD_FOR_SORTING,
+						sortString,
+						sortStringWithExt,
+						sortingSymbolMatched,
 						frontMatterCache,
 						prioFrontMatterCache)
 			}
