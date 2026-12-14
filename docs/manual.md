@@ -686,7 +686,8 @@ Notes with `priority: 1` ... `priority: 4` go first, then the notes with `priori
 - `default(...)` can be used without the metadata name, it then applies to the default metadata `sort-index-value`: `< a-z by-metadata: default(5)`
 - `default(...)` is recognized only at the beginning of the text after `by-metadata:` or after a space, e.g. in `by-metadata: mydefault(5)` the `mydefault(5)` is the metadata name
 - the default value can't be empty. The same rules for special characters and spaces apply as for [text values in matchers](#special-characters-and-spaces-in-text-values): `\` is an escape character, `)` and `\` have to be escaped, leading and trailing spaces are significant
-- limitations: the default value can't contain `,` (it separates the sorting levels, also when escaped) nor `//` (it starts a comment)
+- a `,` in the default value has to be escaped as `\,`, otherwise it separates the sorting levels, e.g. `< a-z by-metadata: author default(Smith\, John)`
+- limitation: the default value can't contain `//` (it starts a comment)
 - the default value is applied to all items of the group sorted by the metadata: notes, folders without folder notes and non-markdown files like images or canvases
 
 > NOTE

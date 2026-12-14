@@ -3981,3 +3981,90 @@ describe('SortingSpecProcessor excel-base26 order', () => {
 			`${ERR_PREFIX} 7:InvalidAttributeValue Primary sorting order contains unrecognized text: >>> x <<< ${ERR_SUFFIX_IN_LINE(2)}`)
 	})
 })
+
+describe('SortingSpecProcessor by-metadata: ... default() with escaped comma', () => {
+	let processor: SortingSpecProcessor;
+	beforeEach(() => {
+		processor = new SortingSpecProcessor(errorsLogger);
+		errorsLogger.mockReset()
+	});
+	const parse = (orderSpecLines: Array<string>) => {
+		return processor.parseSortSpecFromText(['target-folder: /', ...orderSpecLines], 'mock-folder', 'custom-name-note.md')
+	}
+	it.each([
+		['< a-z by-metadata: author default(Smith\\, John)', 'Smith, John'],
+		['< a-z by-metadata: author default(a\\,b\\,c)', 'a,b,c'],
+		['< a-z by-metadata: author default(\\,)', ','],
+		['< a-z by-metadata: author default(a\\, )', 'a, '],
+		['< a-z by-metadata: author default(a\\\\\\,b)', 'a\\,b'],   // escaped \ followed by escaped ,
+	])('should not split sorting levels on escaped comma in >%s<', (orderSpecLine: string, expectedDefault: string) => {
+		const result = parse([orderSpecLine])
+		expect(errorsLogger).not.toHaveBeenCalled()
+		const spec = result?.sortSpecByPath!['/']
+		expect(spec?.defaultSorting).toEqual({
+			order: CustomSortOrder.byMetadataFieldAlphabetical,
+			byMetadata: 'author',
+			metadataDefaultValue: expectedDefault
+		})
+		expect(spec?.defaultSecondarySorting).toBeUndefined()
+	})
+	it('should support escaped comma in default values at both sorting levels', () => {
+		const result = parse(['< a-z by-metadata: author default(Smith\\, John), > true a-z by-metadata: city default(Paris\\, France)'])
+		expect(errorsLogger).not.toHaveBeenCalled()
+		const spec = result?.sortSpecByPath!['/']
+		expect(spec?.defaultSorting).toEqual({
+			order: CustomSortOrder.byMetadataFieldAlphabetical,
+			byMetadata: 'author',
+			metadataDefaultValue: 'Smith, John'
+		})
+		expect(spec?.defaultSecondarySorting).toEqual({
+			order: CustomSortOrder.byMetadataFieldTrueAlphabeticalReverse,
+			byMetadata: 'city',
+			metadataDefaultValue: 'Paris, France'
+		})
+	})
+	it('should support escaped comma in the default value in the sorting order of a group, with the value extractor', () => {
+		const result = parse([
+			'/:files ...',
+			'  > a-z by-metadata: author default(Smith\\, John), < a-z by-metadata: created using-extractor: date(dd/mm/yyyy) default(01/01/2000)'
+		])
+		expect(errorsLogger).not.toHaveBeenCalled()
+		const group = result?.sortSpecByPath!['/'].groups[0]
+		expect(group?.sorting?.metadataDefaultValue).toBe('Smith, John')
+		expect(group?.secondarySorting).toEqual({
+			order: CustomSortOrder.byMetadataFieldAlphabetical,
+			byMetadata: 'created',
+			metadataValueExtractor: _unitTests.extractorFnForDate_ddmmyyyy,
+			metadataDefaultValue: '01/01/2000'
+		})
+	})
+	it('should split sorting levels on comma preceded by escaped backslash', () => {
+		// The \\ is an escaped \ hence the following , is a not escaped separator of sorting levels
+		const result = parse(['< a-z by-metadata: path\\\\, > a-z'])
+		expect(errorsLogger).not.toHaveBeenCalled()
+		const spec = result?.sortSpecByPath!['/']
+		expect(spec?.defaultSorting).toEqual({
+			order: CustomSortOrder.byMetadataFieldAlphabetical,
+			byMetadata: 'path\\\\'
+		})
+		expect(spec?.defaultSecondarySorting).toEqual({
+			order: CustomSortOrder.alphabeticalReverse
+		})
+	})
+	it('should split sorting levels on not escaped comma in the default value', () => {
+		const orderSpecLine = '< a-z by-metadata: author default(Smith, John)'
+		const result = parse([orderSpecLine])
+		expect(result).toBeNull()
+		expect(errorsLogger).toHaveBeenCalledTimes(2)
+		expect(errorsLogger).toHaveBeenNthCalledWith(1,
+			`${ERR_PREFIX} 7:InvalidAttributeValue Primary sorting order contains malformed default value: >>> default(Smith <<< ${ERR_SUFFIX_IN_LINE(2)}`)
+		expect(errorsLogger).toHaveBeenNthCalledWith(2, ERR_LINE_TXT(orderSpecLine))
+	})
+	it('should not split sorting levels on escaped comma outside of the default value', () => {
+		const orderSpecLine = '< a-z\\, > a-z'
+		const result = parse([orderSpecLine])
+		expect(result).toBeNull()
+		expect(errorsLogger).toHaveBeenNthCalledWith(1,
+			`${ERR_PREFIX} 7:InvalidAttributeValue Primary sorting order contains unrecognized text: >>> \\, > a-z <<< ${ERR_SUFFIX_IN_LINE(2)}`)
+	})
+})
