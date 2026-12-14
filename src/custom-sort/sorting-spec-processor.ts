@@ -67,6 +67,14 @@ interface ProcessingContext {
 
 	// Support for specific conditions (intentionally not generic approach)
 	previousValidEntryWasTargetFolderAttr?: boolean  // Entry in previous non-empty valid line
+
+	// Support for cascading value providers: the order line (or its most recent cascade step) in the previous valid line
+	//    A next order line nested deeper than it is a cascade step of it
+	cascadableOrder?: {
+		orderLineNesting: number               // nesting of the order line
+		nesting: number                        // nesting of the most recent line of the cascade
+		sortings: Array<CustomSort|undefined>  // the cascaded sortings: [primary, secondary]
+	}
 }
 
 interface ParsedSortingGroup {
@@ -110,7 +118,8 @@ export enum ProblemCode {
 	DuplicateByNameSortSpecForFolder,
 	EmptyFolderNameToMatch,
 	InvalidOrEmptyFolderMatchingRegexp,
-	UnrecognizedMetadataValueMatcher
+	UnrecognizedMetadataValueMatcher,
+	CascadeStepNotNested
 }
 
 const ContextFreeProblems = new Set<ProblemCode>([
@@ -269,15 +278,21 @@ const OrdersSupportedByMetadata: { [key in CustomSortOrder]?: CustomSortOrder} =
 	[CustomSortOrder.excelBase26Reverse]: CustomSortOrder.byMetadataFieldExcelBase26Reverse,
 }
 
+const MetadataOrders: Set<CustomSortOrder> = new Set<CustomSortOrder>(Object.values(OrdersSupportedByMetadata))
+
+// For comparison of a cascade step order with the cascaded order, e.g. 'a-z' and 'a-z.' are the same for metadata
+const toMetadataOrder = (order: CustomSortOrder): CustomSortOrder => OrdersSupportedByMetadata[order] ?? order
+
 const CURRENT_FOLDER_SYMBOL: string = '.'
 
 interface ParsedSortingAttribute {
 	nesting: number      // nesting level, 0 (default), 1+
 	attribute: Attribute
 	value?: any
+	cascadeOf?: Array<CustomSort|undefined>  // set when the attribute is a cascade step of the order in the previous line
 }
 
-type AttrValueValidatorFn = (v: string, attr: Attribute, attrLexeme: string) => any|AttrError|null;
+type AttrValueValidatorFn = (v: string, attr: Attribute, attrLexeme: string, cascadeOf?: Array<CustomSort|undefined>) => any|AttrError|null;
 
 // Lexemes with name prefix _1_ have to be checked before others, because they are longer variants of shorter lexemes
 //    and thus plain parsing would detect the shorter contained variants first otherwise.
@@ -1016,6 +1031,9 @@ export class SortingSpecProcessor {
 			if (attr) {
 				success = this.processParsedSortingAttribute(attr);
 				this.ctx.previousValidEntryWasTargetFolderAttr = success && (attr.attribute === Attribute.TargetFolder)
+				if (attr.attribute === Attribute.TargetFolder) {
+					this.ctx.cascadableOrder = undefined
+				}
 			} else if (!this.problemAlreadyReportedForCurrentLine && !this.checkForRiskyAttrSyntaxError(entryLine)) {
 				let group: ParsedSortingGroup | null = this.parseSortingGroupSpec(entryLine);
 				if (!this.problemAlreadyReportedForCurrentLine && !group) {
@@ -1026,6 +1044,7 @@ export class SortingSpecProcessor {
 					success = this.processParsedSortGroupSpec(group);
 				}
 				this.ctx.previousValidEntryWasTargetFolderAttr = undefined
+				this.ctx.cascadableOrder = undefined
 			}
 			if (!success) {
 				if (!this.problemAlreadyReportedForCurrentLine) {
@@ -1149,28 +1168,49 @@ export class SortingSpecProcessor {
 		const lineTrimmedStart: string = line.trimStart()
 		const nestingLevel: number = line.length - lineTrimmedStart.length
 
+		// An order line nested deeper than the order line (or its cascade step) in the previous valid line is a cascade step
+		const cascadable = this.ctx.cascadableOrder
+		const cascadeOf: Array<CustomSort|undefined>|undefined =
+			(cascadable && nestingLevel > cascadable.nesting) ? cascadable.sortings : undefined
+
+		// A cascade step can come without the order lexeme: for the secondary order only (the line starts with
+		//    the separator of sorting levels, the primary level is empty) or when consisting of the default(...) alone
+		const noLexemeCascadeStep: boolean = !!cascadable &&
+			(lineTrimmedStart.startsWith(OrderLevelsSeparator) || lineTrimmedStart.startsWith(MetadataDefaultValueStartLexeme))
+
 		// Attribute lexeme (name or alias) requires trailing space separator
-		const indexOfSpace: number = lineTrimmedStart.indexOf(' ')
+		const indexOfSpace: number = noLexemeCascadeStep ? 0 : lineTrimmedStart.indexOf(' ')
 		if (indexOfSpace === -1) {
 			return null;   // Seemingly not an attribute or a syntax error, to be checked separately
 		}
 		const firstLexeme: string = lineTrimmedStart.substring(0, indexOfSpace)
 		const firstLexemeLowerCase: string = firstLexeme.toLowerCase()
-		const recognizedAttr: Attribute = AttrLexemes[firstLexemeLowerCase]
+		const recognizedAttr: Attribute = noLexemeCascadeStep ? Attribute.OrderUnspecified : AttrLexemes[firstLexemeLowerCase]
+		const isCascadeStep: boolean = !!cascadeOf && recognizedAttr !== Attribute.TargetFolder
+
+		// A cascade step not nested deeper than the preceding line of the cascade
+		if (cascadable && !cascadeOf && recognizedAttr && recognizedAttr !== Attribute.TargetFolder) {
+			const cascadeHasSteps: boolean = cascadable.nesting > cascadable.orderLineNesting
+			if (noLexemeCascadeStep || (cascadeHasSteps && nestingLevel > cascadable.orderLineNesting)) {
+				this.problem(ProblemCode.CascadeStepNotNested, `Cascade step has to be nested (indented) deeper than the preceding line of the cascade`)
+				return null
+			}
+		}
 
 		if (recognizedAttr) {
 			const attrValue: string = lineTrimmedStart.substring(indexOfSpace).trim()
 			if (attrValue) {
 				const validator: AttrValueValidatorFn = this.attrValueValidators[recognizedAttr]
 				if (validator) {
-					const validValue = validator(attrValue, recognizedAttr, firstLexeme);
+					const validValue = validator(attrValue, recognizedAttr, firstLexeme, isCascadeStep ? cascadeOf : undefined);
 					if (validValue instanceof AttrError) {
 						this.problem(ProblemCode.InvalidAttributeValue, validValue.errorMsg || ErrorMsgForAttribute[recognizedAttr])
 					} else if (validValue) {
 						return {
 							nesting: nestingLevel,
 							attribute: recognizedAttr,
-							value: validValue
+							value: validValue,
+							cascadeOf: isCascadeStep ? cascadeOf : undefined
 						}
 					} else {
 						this.problem(ProblemCode.InvalidAttributeValue, ErrorMsgForAttribute[recognizedAttr])
@@ -1208,6 +1248,19 @@ export class SortingSpecProcessor {
 				return false
 			}
 		} else if (attr.attribute === Attribute.OrderAsc || attr.attribute === Attribute.OrderDesc || attr.attribute === Attribute.OrderUnspecified) {
+			if (attr.cascadeOf) {
+				// The validator already verified the cascade step against the cascaded orders
+				const steps: RecognizedSorting = attr.value  // Syntax sugar
+				const levelsSteps: Array<CustomSort|undefined> = [steps.primary, steps.secondary]
+				levelsSteps.forEach((step: CustomSort|undefined, level: number) => {
+					const cascaded: CustomSort|undefined = attr.cascadeOf![level]
+					if (step && cascaded) {
+						cascaded.cascade = [...(cascaded.cascade ?? []), step]
+					}
+				})
+				this.ctx.cascadableOrder!.nesting = attr.nesting
+				return true
+			}
 			if (attr.nesting === 0) {
 				if (!this.ctx.currentSpec) {
 					this.ctx.currentSpec = this.putNewSpecForNewTargetFolder()
@@ -1220,6 +1273,7 @@ export class SortingSpecProcessor {
 				const rs: RecognizedSorting = attr.value  // Syntax sugar
 				this.ctx.currentSpec.defaultSorting = rs.primary
 				this.ctx.currentSpec.defaultSecondarySorting = rs.secondary
+				this.ctx.cascadableOrder = {orderLineNesting: attr.nesting, nesting: attr.nesting, sortings: [rs.primary, rs.secondary]}
 				return true;
 			} else if (attr.nesting > 0) { // For now only distinguishing nested (indented) and not-nested (not-indented), the depth doesn't matter
 				if (!this.ctx.currentSpec || !this.ctx.currentSpecGroup) {
@@ -1234,6 +1288,7 @@ export class SortingSpecProcessor {
 				const rs: RecognizedSorting = attr.value  // Syntax sugar
 				this.ctx.currentSpecGroup.sorting = rs.primary
 				this.ctx.currentSpecGroup.secondarySorting = rs.secondary
+				this.ctx.cascadableOrder = {orderLineNesting: attr.nesting, nesting: attr.nesting, sortings: [rs.primary, rs.secondary]}
 				return true;
 			}
 		}
@@ -1598,13 +1653,14 @@ export class SortingSpecProcessor {
 		}
 	}
 
-	private internalValidateOrderAttrValue = (sortOrderSpecText: string, prefixLexeme: string): Array<CustomSort>|AttrError|null => {
+	// When cascadeOf is provided, the order spec is validated as a cascade step of the cascaded orders: [primary, secondary]
+	private internalValidateOrderAttrValue = (sortOrderSpecText: string, prefixLexeme: string, cascadeOf?: Array<CustomSort|undefined>): Array<CustomSort|undefined>|AttrError|null => {
 		if (sortOrderSpecText.indexOf(CommentPrefix) >= 0) {
 			sortOrderSpecText = sortOrderSpecText.substring(0, sortOrderSpecText.indexOf(CommentPrefix))
 		}
 
 		const sortLevels: Array<string> = splitOrderLevels(`${prefixLexeme||''} ${sortOrderSpecText}`.trim())
-		let sortOrderSpec: Array<CustomSort> = []
+		let sortOrderSpec: Array<CustomSort|undefined> = []
 
 		// Max two levels are supported, excess levels specs are ignored
 		for (let level: number = 0; level <= MAX_SORT_LEVEL && level < sortLevels.length; level++) {
@@ -1627,6 +1683,7 @@ export class SortingSpecProcessor {
 			let metadataName: string|undefined
 			let metadataExtractor: MDataExtractor|undefined
 			let metadataDefaultValue: string|undefined
+			let defaultValueOnly: boolean = false
 			if (orderSpec.startsWith(OrderByMetadataLexeme)) {
 				applyToMetadata = true
 				// The natural order of elements: by-metadata: <metadata name> using-extractor: <extractor> default(<value>)
@@ -1665,6 +1722,16 @@ export class SortingSpecProcessor {
 					metadataDefaultValue = hasDefaultValue.defaultValue
 					orderSpec = hasDefaultValue.remainder
 				}
+			} else if (cascadeOf) {
+				// A cascade step can consist only of default(...), providing the value which always ends the cascade
+				const hasDefaultValue = tryParseAsMDataDefaultValueSpec(orderSpec)
+				if (hasDefaultValue === null) {
+					return new AttrError(`${orderNameForErrorMsg} sorting order contains malformed default value: >>> ${orderSpec} <<<`)
+				} else if (hasDefaultValue) {
+					metadataDefaultValue = hasDefaultValue.defaultValue
+					defaultValueOnly = true
+					orderSpec = hasDefaultValue.remainder
+				}
 			}
 
 			// check for any superfluous text
@@ -1682,26 +1749,50 @@ export class SortingSpecProcessor {
 					}
 			}
 
+			// The explicitly specified direction, if any (the 'sorting:' lexeme doesn't specify the direction)
+			const direction: OrderAttribute|undefined = (hasDirectionPrefix && hasDirectionPrefix.attr !== Attribute.OrderUnspecified) ?
+				hasDirectionPrefix.attr : hasDirectionPostfix?.attr
+
+			if (cascadeOf) {
+				if (!orderName && !applyToMetadata && !defaultValueOnly) {
+					continue  // Empty level (or the direction alone) - the order of this level is not cascaded by this step
+				}
+				const cascaded: CustomSort|undefined = cascadeOf[level]
+				if (!cascaded) {
+					return new AttrError(`${orderNameForErrorMsg} sorting order cannot be cascaded, the order line doesn't specify it`)
+				}
+				if (!MetadataOrders.has(cascaded.order)) {
+					return new AttrError(`${orderNameForErrorMsg} sorting order cannot be cascaded, only the by-metadata: sorting can`)
+				}
+				const previousStep: CustomSort = cascaded.cascade?.[cascaded.cascade.length - 1] ?? cascaded
+				if (!MetadataOrders.has(previousStep.order) || previousStep.metadataDefaultValue !== undefined) {
+					return new AttrError(`${orderNameForErrorMsg} sorting order cascade step would never be used, the previous step always provides a value (the title or default(...))`)
+				}
+				// The order name and the direction are optional (inherited), yet if specified, they have to be the same as of the cascaded order
+				const orderPair: CustomSortOrderAscDescPair = orderName?.order ?? Object.values(OrderLiterals).find((pair) =>
+					toMetadataOrder(pair.asc) === cascaded.order || toMetadataOrder(pair.desc) === cascaded.order)!
+				const stepOrder: CustomSortOrder = direction === Attribute.OrderAsc ? orderPair.asc : (
+					direction === Attribute.OrderDesc ? orderPair.desc : (
+						toMetadataOrder(orderPair.asc) === cascaded.order ? orderPair.asc : orderPair.desc
+					)
+				)
+				if (toMetadataOrder(stepOrder) !== cascaded.order) {
+					return new AttrError(`${orderNameForErrorMsg} sorting order cascade step has to specify the same order and direction as the cascaded order`)
+				}
+				sortOrderSpec[level] = {
+					// The title is the value of a step without by-metadata: and default(...), the order tells if with file extension or not
+					order: (applyToMetadata || defaultValueOnly) ? cascaded.order : stepOrder,
+					byMetadata: metadataName,
+					metadataValueExtractor: metadataExtractor,
+					metadataDefaultValue: metadataDefaultValue,
+					...(defaultValueOnly ? {defaultValueOnly: true} : {})
+				}
+				continue
+			}
+
 			let order: CustomSortOrder|undefined
 			if (orderName) {
-				const direction: OrderAttribute = hasDirectionPrefix ? hasDirectionPrefix.attr : (
-					hasDirectionPostfix ? hasDirectionPostfix.attr : Attribute.OrderAsc
-				)
-				switch (direction) {
-					case Attribute.OrderAsc: order = orderName.order.asc
-						break
-					case Attribute.OrderDesc: order = orderName.order.desc
-						break
-					case Attribute.OrderUnspecified:
-						if (hasDirectionPostfix) {
-							order = hasDirectionPostfix.attr === Attribute.OrderAsc ? orderName.order.asc : orderName.order.desc
-						} else {
-							order = orderName.order.asc
-						}
-						break
-					default:
-						order = undefined
-				}
+				order = direction === Attribute.OrderDesc ? orderName.order.desc : orderName.order.asc
 
 				if (applyToMetadata) {
 					if (order) {
@@ -1722,11 +1813,14 @@ export class SortingSpecProcessor {
 				metadataDefaultValue: metadataDefaultValue
 			}
 		}
+		if (cascadeOf && !sortOrderSpec[0] && !sortOrderSpec[1]) {
+			return new AttrError(`Cascade step doesn't specify any value to cascade to`)
+		}
 		return sortOrderSpec
 	}
 
-	private validateOrderAttrValue: AttrValueValidatorFn = (v: string, attr: Attribute, attrLexeme: string): RecognizedSorting|AttrError|null => {
-		const recognized: Array<CustomSort>|AttrError|null = this.internalValidateOrderAttrValue(v, attrLexeme)
+	private validateOrderAttrValue: AttrValueValidatorFn = (v: string, attr: Attribute, attrLexeme: string, cascadeOf?: Array<CustomSort|undefined>): RecognizedSorting|AttrError|null => {
+		const recognized: Array<CustomSort|undefined>|AttrError|null = this.internalValidateOrderAttrValue(v, attrLexeme, cascadeOf)
 		return recognized ? (recognized instanceof AttrError ? recognized : {
 			primary: recognized[0],
 			secondary: recognized[1]

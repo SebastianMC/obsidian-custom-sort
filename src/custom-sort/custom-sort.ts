@@ -11,6 +11,7 @@ import {
 	ObsidianIconFolder_PluginInstance
 } from '../utils/ObsidianIconFolderPluginSignature'
 import {
+	CustomSort,
 	CustomSortGroup,
 	CustomSortGroupType,
 	CustomSortOrder,
@@ -29,7 +30,6 @@ import {
 	BookmarksPluginInterface
 } from "../utils/BookmarksCorePluginSignature";
 import {CustomSortPluginAPI} from "../custom-sort-plugin";
-import {MDataExtractor} from "./mdata-extractors";
 
 export interface ProcessingContext {
 	// For internal transient use
@@ -434,16 +434,42 @@ export const matchGroupRegex = (theRegex: RegExpSpec, nameForMatching: string): 
 	return [false, undefined, undefined]
 }
 
-const mdataValueFromFMCaches = (mdataFieldName: string, mdataExtractor?: MDataExtractor, fc?: FrontMatterCache, fcPrio?: FrontMatterCache, mdataDefaultValue?: string): any => {
-	let prioValue = undefined
-	if (fcPrio) {
-		prioValue = fcPrio?.[mdataFieldName]
-	}
+// The orders which compare the title with the file extension, relevant to the title as a cascade step of by-metadata: sorting
+const OrdersOfTitleWithFileExt: Set<CustomSortOrder> = new Set<CustomSortOrder>([
+	CustomSortOrder.alphabeticalWithFileExt,
+	CustomSortOrder.alphabeticalReverseWithFileExt,
+	CustomSortOrder.trueAlphabeticalWithFileExt,
+	CustomSortOrder.trueAlphabeticalReverseWithFileExt,
+	CustomSortOrder.vscUnicodeNatural,
+	CustomSortOrder.vscUnicodeNaturalReverse,
+])
 
-	// The default value is used if the metadata field is missing or has no value (e.g. 'priority:')
-	//    It is treated as a raw metadata value, hence the extractor (if any) is applied to it as well
-	const rawMDataValue = prioValue ?? fc?.[mdataFieldName] ?? mdataDefaultValue
-	return mdataExtractor ? mdataExtractor(rawMDataValue) : rawMDataValue
+// The value of the by-metadata: sorting and its cascade steps (if any), consulted in sequence until a value is found
+//    A step is by-metadata: (metadata name empty -> defaultMdataFieldName), the title or a default(...) alone
+const mdataValueFromFMCaches = (sorting: CustomSort, defaultMdataFieldName: string, sortString: string, sortStringWithExt: string, fc?: FrontMatterCache, fcPrio?: FrontMatterCache): any => {
+	for (const step of [sorting, ...(sorting.cascade ?? [])]) {
+		let value: any
+		if (step.defaultValueOnly) {
+			value = step.metadataDefaultValue
+		} else if (!isByMetadata(step.order)) {
+			value = OrdersOfTitleWithFileExt.has(step.order) ? sortStringWithExt : sortString
+		} else {
+			const mdataFieldName: string = step.byMetadata || defaultMdataFieldName
+			let prioValue = undefined
+			if (fcPrio) {
+				prioValue = fcPrio?.[mdataFieldName]
+			}
+
+			// The default value is used if the metadata field is missing or has no value (e.g. 'priority:')
+			//    It is treated as a raw metadata value, hence the extractor (if any) is applied to it as well
+			const rawMDataValue = prioValue ?? fc?.[mdataFieldName] ?? step.metadataDefaultValue
+			value = step.metadataValueExtractor ? step.metadataValueExtractor(rawMDataValue) : rawMDataValue
+		}
+		if (value !== undefined && value !== null) {
+			return value
+		}
+	}
+	return undefined
 }
 
 export const determineSortingGroup = function (entry: TFile | TFolder, spec: CustomSortSpec, ctx?: ProcessingContext): FolderItemForSorting {
@@ -645,34 +671,40 @@ export const determineSortingGroup = function (entry: TFile | TFolder, spec: Cus
 						prioFrontMatterCache = ctx._mCache.getCache(`${entry.path}/${indexNoteBasename}.md`)?.frontmatter
 					}
 				}
+				const sortString: string = derivedText ?? basename
+				const sortStringWithExt: string = derivedText ? derivedTextWithExt! : entry.name
 				if (isPrimaryOrderByMetadata) metadataValueToSortBy =
 					mdataValueFromFMCaches (
-						group.sorting!.byMetadata || group.withMetadataFieldName || DEFAULT_METADATA_FIELD_FOR_SORTING,
-						group.sorting!.metadataValueExtractor,
+						group.sorting!,
+						group.withMetadataFieldName || DEFAULT_METADATA_FIELD_FOR_SORTING,
+						sortString,
+						sortStringWithExt,
 						frontMatterCache,
-						prioFrontMatterCache,
-						group.sorting!.metadataDefaultValue)
+						prioFrontMatterCache)
 				if (isSecondaryOrderByMetadata) metadataValueSecondaryToSortBy =
 					mdataValueFromFMCaches (
-						group.secondarySorting!.byMetadata || group.withMetadataFieldName || DEFAULT_METADATA_FIELD_FOR_SORTING,
-						group.secondarySorting!.metadataValueExtractor,
+						group.secondarySorting!,
+						group.withMetadataFieldName || DEFAULT_METADATA_FIELD_FOR_SORTING,
+						sortString,
+						sortStringWithExt,
 						frontMatterCache,
-						prioFrontMatterCache,
-						group.secondarySorting!.metadataDefaultValue)
+						prioFrontMatterCache)
 				if (isDerivedPrimaryByMetadata) metadataValueDerivedPrimaryToSortBy =
 					mdataValueFromFMCaches (
-						spec.defaultSorting!.byMetadata || DEFAULT_METADATA_FIELD_FOR_SORTING,
-						spec.defaultSorting!.metadataValueExtractor,
+						spec.defaultSorting!,
+						DEFAULT_METADATA_FIELD_FOR_SORTING,
+						sortString,
+						sortStringWithExt,
 						frontMatterCache,
-						prioFrontMatterCache,
-						spec.defaultSorting!.metadataDefaultValue)
+						prioFrontMatterCache)
 				if (isDerivedSecondaryByMetadata) metadataValueDerivedSecondaryToSortBy =
 					mdataValueFromFMCaches (
-						spec.defaultSecondarySorting!.byMetadata || DEFAULT_METADATA_FIELD_FOR_SORTING,
-						spec.defaultSecondarySorting!.metadataValueExtractor,
+						spec.defaultSecondarySorting!,
+						DEFAULT_METADATA_FIELD_FOR_SORTING,
+						sortString,
+						sortStringWithExt,
 						frontMatterCache,
-						prioFrontMatterCache,
-						spec.defaultSecondarySorting!.metadataDefaultValue)
+						prioFrontMatterCache)
 			}
 		}
 	}

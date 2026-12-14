@@ -73,6 +73,13 @@ export interface CustomSort {
 	byMetadata?: string
 	metadataValueExtractor?: MDataExtractor
 	metadataDefaultValue?: string  // used when the metadata field is missing or empty, e.g. 'by-metadata: priority default(5)'
+	// Cascading value providers, consulted in sequence when the value is missing (by-metadata: sorting only), e.g.
+	//    < a-z by-metadata: title-override
+	//      < by-metadata: alt-title
+	//        < a-z
+	// A step is by-metadata: (order is by-metadata), the title (order is not by-metadata) or a default(...) alone (defaultValueOnly)
+	cascade?: Array<CustomSort>
+	defaultValueOnly?: boolean  // cascade step consisting only of default(...), the metadataDefaultValue is the value
 }
 
 export interface RecognizedSorting {

@@ -25,6 +25,7 @@ import {
 	SortingSpecProcessor
 } from "../../custom-sort/sorting-spec-processor"
 import {
+	CustomSort,
 	CustomSortGroup,
 	CustomSortGroupType,
 	CustomSortOrder,
@@ -3866,6 +3867,196 @@ describe('SortingSpecProcessor by-metadata: ... default()', () => {
 		expect(result).toBeNull()
 		expect(errorsLogger).toHaveBeenNthCalledWith(1,
 			`${ERR_PREFIX} 7:InvalidAttributeValue Sorting by metadata requires one of alphabetical, unicode or excel-base26 orders ${ERR_SUFFIX_IN_LINE(2)}`)
+	})
+})
+
+describe('SortingSpecProcessor cascading value providers (nested order lines)', () => {
+	let processor: SortingSpecProcessor;
+	beforeEach(() => {
+		processor = new SortingSpecProcessor(errorsLogger);
+		errorsLogger.mockReset()
+	});
+	const parse = (inputTxtArr: Array<string>) =>
+		processor.parseSortSpecFromText(inputTxtArr, 'mock-folder', 'custom-name-note.md')?.sortSpecByPath!['/']
+	it('should parse a cascade of the folder-level order (example from the docs)', () => {
+		const spec = parse([
+			'target-folder: /',
+			'< a-z by-metadata: title-override, > modified',
+			'  < by-metadata: alt-title',
+			'    default(zzz)'
+		])
+		expect(errorsLogger).not.toHaveBeenCalled()
+		expect(spec?.defaultSorting).toEqual({
+			order: CustomSortOrder.byMetadataFieldAlphabetical,
+			byMetadata: 'title-override',
+			cascade: [{
+				order: CustomSortOrder.byMetadataFieldAlphabetical,
+				byMetadata: 'alt-title'
+			}, {
+				order: CustomSortOrder.byMetadataFieldAlphabetical,
+				metadataDefaultValue: 'zzz',
+				defaultValueOnly: true
+			}]
+		})
+		expect(spec?.defaultSecondarySorting).toEqual({
+			order: CustomSortOrder.byModifiedTimeReverse
+		})
+	})
+	it('should parse a cascade of the group-level orders, primary and secondary independently', () => {
+		const spec = parse([
+			'target-folder: /',
+			'/:files',
+			'  < a-z by-metadata: m1, > true a-z by-metadata: m2',
+			'   < a-z, > true a-z by-metadata: m2b using-extractor: date(dd/mm/yyyy)',
+			'        , default(x)',
+			'/folders',
+			'  > a-z'
+		])
+		expect(errorsLogger).not.toHaveBeenCalled()
+		expect(spec?.groups[0].sorting).toEqual({
+			order: CustomSortOrder.byMetadataFieldAlphabetical,
+			byMetadata: 'm1',
+			cascade: [{
+				order: CustomSortOrder.alphabetical
+			}]
+		})
+		expect(spec?.groups[0].secondarySorting).toEqual({
+			order: CustomSortOrder.byMetadataFieldTrueAlphabeticalReverse,
+			byMetadata: 'm2',
+			cascade: [{
+				order: CustomSortOrder.byMetadataFieldTrueAlphabeticalReverse,
+				byMetadata: 'm2b',
+				metadataValueExtractor: _unitTests.extractorFnForDate_ddmmyyyy
+			}, {
+				order: CustomSortOrder.byMetadataFieldTrueAlphabeticalReverse,
+				metadataDefaultValue: 'x',
+				defaultValueOnly: true
+			}]
+		})
+		expect(spec?.groups[1].sorting).toEqual({
+			order: CustomSortOrder.alphabeticalReverse
+		})
+	})
+	it('should allow empty lines and comments in the cascade', () => {
+		const spec = parse([
+			'target-folder: /',
+			'< a-z by-metadata: m1',
+			'',
+			'// a comment',
+			' < by-metadata: m2 // another comment'
+		])
+		expect(errorsLogger).not.toHaveBeenCalled()
+		expect(spec?.defaultSorting?.cascade).toEqual([{
+			order: CustomSortOrder.byMetadataFieldAlphabetical,
+			byMetadata: 'm2'
+		}])
+	})
+	it.each([
+		// the order name and direction are optional (inherited), yet if specified, they have to be the same as of the cascaded order
+		['> a-z by-metadata: m1', ' > a-z by-metadata: m2', {order: CustomSortOrder.byMetadataFieldAlphabeticalReverse, byMetadata: 'm2'}],
+		['> a-z by-metadata: m1', ' order-desc: a-z by-metadata: m2', {order: CustomSortOrder.byMetadataFieldAlphabeticalReverse, byMetadata: 'm2'}],
+		['> a-z by-metadata: m1', ' sorting: a-z by-metadata: m2', {order: CustomSortOrder.byMetadataFieldAlphabeticalReverse, byMetadata: 'm2'}],
+		['> a-z by-metadata: m1', ' sorting: by-metadata: m2', {order: CustomSortOrder.byMetadataFieldAlphabeticalReverse, byMetadata: 'm2'}],
+		['> a-z by-metadata: m1', ' sorting: a-z desc by-metadata: m2', {order: CustomSortOrder.byMetadataFieldAlphabeticalReverse, byMetadata: 'm2'}],
+		['> a-z by-metadata: m1', ' > by-metadata: m2', {order: CustomSortOrder.byMetadataFieldAlphabeticalReverse, byMetadata: 'm2'}],
+		['> a-z by-metadata: m1', ' > a-z. by-metadata: m2', {order: CustomSortOrder.byMetadataFieldAlphabeticalReverse, byMetadata: 'm2'}],
+		['order-asc: true a-z by-metadata: m1', ' < by-metadata: Smith\\, John default(a\\,b)', {order: CustomSortOrder.byMetadataFieldTrueAlphabetical, byMetadata: 'Smith, John', metadataDefaultValue: 'a,b'}],
+		['< vsc-unicode by-metadata: m1', ' < by-metadata:', {order: CustomSortOrder.byMetadataFieldVscUnicode, byMetadata: undefined}],
+		// the title: the order tells if with the file extension or not
+		['> a-z by-metadata: m1', ' > a-z', {order: CustomSortOrder.alphabeticalReverse}],
+		['> a-z by-metadata: m1', ' > a-z.', {order: CustomSortOrder.alphabeticalReverseWithFileExt}],
+		['> a-z by-metadata: m1', ' sorting: a-z.', {order: CustomSortOrder.alphabeticalReverseWithFileExt}],
+		['< vsc-unicode-natural by-metadata: m1', ' < vsc-unicode-natural', {order: CustomSortOrder.vscUnicodeNatural}],
+		['< excel-base26 by-metadata: m1', ' sorting: excel-base26', {order: CustomSortOrder.excelBase26}],
+		// the default(...) alone, with or without the order name and direction
+		['> a-z by-metadata: m1', ' default(5)', {order: CustomSortOrder.byMetadataFieldAlphabeticalReverse, metadataDefaultValue: '5', defaultValueOnly: true}],
+		['> a-z by-metadata: m1', ' > default(5)', {order: CustomSortOrder.byMetadataFieldAlphabeticalReverse, metadataDefaultValue: '5', defaultValueOnly: true}],
+		['> a-z by-metadata: m1', ' > a-z default(5)', {order: CustomSortOrder.byMetadataFieldAlphabeticalReverse, metadataDefaultValue: '5', defaultValueOnly: true}],
+		['> a-z by-metadata: m1', ' default(5\\, 6) // comment', {order: CustomSortOrder.byMetadataFieldAlphabeticalReverse, metadataDefaultValue: '5, 6', defaultValueOnly: true}],
+	])('should parse order line >%s< with cascade step >%s<', (orderLine: string, stepLine: string, expectedStep: CustomSort) => {
+		const spec = parse([
+			'target-folder: /',
+			orderLine,
+			stepLine
+		])
+		expect(errorsLogger).not.toHaveBeenCalled()
+		expect(spec?.defaultSorting?.cascade).toEqual([expectedStep])
+	})
+	it('should support a cascade with indentation growing by a single space', () => {
+		const spec = parse([
+			'target-folder: /',
+			'/:files',
+			' < a-z by-metadata: m1',
+			'  < by-metadata: m2',
+			'   < by-metadata: m3',
+			'    < a-z'
+		])
+		expect(errorsLogger).not.toHaveBeenCalled()
+		expect(spec?.groups[0].sorting?.cascade?.map((step) => step.byMetadata ?? step.order)).toEqual(['m2', 'm3', CustomSortOrder.alphabetical])
+	})
+	it('should end the cascade at a sorting group line', () => {
+		const spec = parse([
+			'target-folder: /',
+			'< a-z by-metadata: m1',
+			'/:files',
+			'  > a-z by-metadata: m2',
+		])
+		expect(errorsLogger).not.toHaveBeenCalled()
+		expect(spec?.defaultSorting?.cascade).toBeUndefined()
+		expect(spec?.groups[0].sorting).toEqual({order: CustomSortOrder.byMetadataFieldAlphabeticalReverse, byMetadata: 'm2'})
+	})
+	it('should treat a line starting with , as exact name of a group outside of a cascade (backward compatibility)', () => {
+		const spec = parse([
+			'target-folder: /',
+			'/:files',
+			', a file name with leading comma',
+			'default(x) file name'
+		])
+		expect(errorsLogger).not.toHaveBeenCalled()
+		expect(spec?.groups.map((group) => group.exactText)).toEqual([undefined, ', a file name with leading comma', 'default(x) file name'])
+	})
+	const NOT_NESTED = 'CascadeStepNotNested Cascade step has to be nested (indented) deeper than the preceding line of the cascade'
+	const NEVER_USED = 'sorting order cascade step would never be used, the previous step always provides a value (the title or default(...))'
+	const NOT_SAME = 'sorting order cascade step has to specify the same order and direction as the cascaded order'
+	it.each([
+		// the indentation
+		[['< a-z by-metadata: m1', '  < by-metadata: m2', '  default(zzz)'], 4, `29:${NOT_NESTED}`],
+		[['< a-z by-metadata: m1', '  < by-metadata: m2', ' < by-metadata: m3'], 4, `29:${NOT_NESTED}`],
+		[['/:files', '  < a-z by-metadata: m1', '    < by-metadata: m2', '    default(zzz)'], 5, `29:${NOT_NESTED}`],
+		[['/:files', '  < a-z by-metadata: m1', '    < by-metadata: m2', '   < by-metadata: m3'], 5, `29:${NOT_NESTED}`],
+		[['/:files', '  < a-z by-metadata: m1', '  , < by-metadata: m2'], 4, `29:${NOT_NESTED}`],
+		[['/:files', '  < a-z by-metadata: m1', '  default(zzz)'], 4, `29:${NOT_NESTED}`],
+		// what can be cascaded
+		[['< modified', '  < a-z'], 3, '7:InvalidAttributeValue Primary sorting order cannot be cascaded, only the by-metadata: sorting can'],
+		[['< a-z', '  < a-z by-metadata: m1'], 3, '7:InvalidAttributeValue Primary sorting order cannot be cascaded, only the by-metadata: sorting can'],
+		[['< a-z by-metadata: m1, < modified', '  , < modified'], 3, '7:InvalidAttributeValue Secondary sorting order cannot be cascaded, only the by-metadata: sorting can'],
+		[['< a-z by-metadata: m1', '  , < a-z'], 3, '7:InvalidAttributeValue Secondary sorting order cannot be cascaded, the order line doesn\'t specify it'],
+		[['< a-z by-metadata: m1', '  < a-z, < a-z'], 3, '7:InvalidAttributeValue Secondary sorting order cannot be cascaded, the order line doesn\'t specify it'],
+		// the steps which are never used
+		[['< a-z by-metadata: m1', '  < a-z', '    < by-metadata: m2'], 4, `7:InvalidAttributeValue Primary ${NEVER_USED}`],
+		[['< a-z by-metadata: m1', '  default(5)', '    default(6)'], 4, `7:InvalidAttributeValue Primary ${NEVER_USED}`],
+		[['< a-z by-metadata: m1 default(5)', '  < by-metadata: m2'], 3, `7:InvalidAttributeValue Primary ${NEVER_USED}`],
+		[['< a-z by-metadata: m1', '  < by-metadata: m2 default(5)', '    < a-z'], 4, `7:InvalidAttributeValue Primary ${NEVER_USED}`],
+		[['< a-z, < a-z by-metadata: m1', '  , default(5)', '    , < a-z'], 4, `7:InvalidAttributeValue Secondary ${NEVER_USED}`],
+		// the same order and direction
+		[['< a-z by-metadata: m1', '  > by-metadata: m2'], 3, `7:InvalidAttributeValue Primary ${NOT_SAME}`],
+		[['< a-z by-metadata: m1', '  < true a-z by-metadata: m2'], 3, `7:InvalidAttributeValue Primary ${NOT_SAME}`],
+		[['< a-z by-metadata: m1', '  order-desc: a-z'], 3, `7:InvalidAttributeValue Primary ${NOT_SAME}`],
+		[['< a-z by-metadata: m1', '  < vsc-unicode'], 3, `7:InvalidAttributeValue Primary ${NOT_SAME}`],
+		[['< a-z by-metadata: m1', '  > a-z default(5)'], 3, `7:InvalidAttributeValue Primary ${NOT_SAME}`],
+		[['< a-z, > a-z by-metadata: m1', '  , asc default(5)'], 3, `7:InvalidAttributeValue Secondary sorting order contains unrecognized text: >>> asc default(5) <<<`],
+		[['< a-z, > a-z by-metadata: m1', '  , a-z asc default(5)'], 3, `7:InvalidAttributeValue Secondary ${NOT_SAME}`],
+		// malformed steps
+		[['< a-z by-metadata: m1', '  ,'], 3, '7:InvalidAttributeValue Cascade step doesn\'t specify any value to cascade to'],
+		[['< a-z by-metadata: m1', '  default(5'], 3, '7:InvalidAttributeValue Primary sorting order contains malformed default value: >>> default(5 <<<'],
+		[['< a-z by-metadata: m1', '  default(5) x'], 3, '7:InvalidAttributeValue Primary sorting order contains unrecognized text: >>> x <<<'],
+		[['< a-z by-metadata: m1', '  < a-z x'], 3, '7:InvalidAttributeValue Primary sorting order contains unrecognized text: >>> x <<<'],
+	])('should reject %j at line %s', (lines: Array<string>, lineNo: number, problem: string) => {
+		const result = processor.parseSortSpecFromText(['target-folder: /', ...lines], 'mock-folder', 'custom-name-note.md')
+		expect(result).toBeNull()
+		expect(errorsLogger).toHaveBeenCalledTimes(2)
+		expect(errorsLogger).toHaveBeenNthCalledWith(1, `${ERR_PREFIX} ${problem} ${ERR_SUFFIX_IN_LINE(lineNo)}`)
+		expect(errorsLogger).toHaveBeenNthCalledWith(2, ERR_LINE_TXT(lines[lineNo - 2]))
 	})
 })
 

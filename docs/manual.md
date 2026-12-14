@@ -32,6 +32,7 @@ Some sections added ad-hoc, to be integrated later
     - [Special characters and spaces in text values](#special-characters-and-spaces-in-text-values)
     - [Folders](#folders)
   - [Default values for sorting by metadata](#default-values-for-sorting-by-metadata)
+  - [Cascading values for sorting by metadata](#cascading-values-for-sorting-by-metadata)
 
 # Hints, tips & tricks
 
@@ -695,5 +696,60 @@ Notes with `priority: 1` ... `priority: 4` go first, then the notes with `priori
 > NOTE
 >
 > The default value is compared in the same way as the actual metadata values: with `a-z` numbers inside of values are compared numerically (`5` before `10`), with `true a-z` the values are compared as text (`10` before `5`)
+
+[🔼 Back To Top](#table-of-contents)
+
+## Cascading values for sorting by metadata
+
+When the metadata used for sorting is missing, the value can be taken from another metadata, from the title of the item or from a default value.
+Such fallback values, called cascade steps, are specified in the lines below the `by-metadata:` order line, each line indented deeper than the line before it:
+
+```yaml
+---
+sorting-spec: |
+  order-asc: a-z by-metadata: title-override
+    order-asc: a-z by-metadata: alt-title
+      order-asc: a-z
+---
+```
+
+Each note is sorted by its `title-override`. If a note doesn't have it, its `alt-title` is used, and if that one is missing too, the title of the note.
+All notes are sorted together, by the values found: a note with `title-override: m` goes between notes titled `Lemon` and `Nectarine`.
+This is different from the secondary sorting order (after `,`), which only sorts the items with equal values.
+
+A cascade step can be:
+- another metadata: `< a-z by-metadata: alt-title`, with optional `using-extractor:` and `default(...)`, as for the order line
+- the title of the item: `< a-z`, or `< a-z.` for the title with the file extension
+- a constant value: `default(zzz)`. Items without any of the metadata are sorted as if they had this value
+
+The rules:
+- each cascade step has to be indented deeper than the line before it, at least by one space. A cascade step with the same indentation as the previous step is reported as an error
+- the cascade steps go directly below the order line, at folder level and at group level. Empty lines and comments in between are allowed
+- only the `by-metadata:` order can be cascaded. A cascade under e.g. `> modified` is reported as an error
+- the order name and the direction in a cascade step are optional. They can be specified, yet they have to be the same as in the order line, e.g. under `> a-z by-metadata: rank` use `> a-z by-metadata: alt-rank`, `> by-metadata: alt-rank`, `sorting: by-metadata: alt-rank` or `> a-z`. The `a-z` and `a-z.` are treated as the same order
+- the items are compared in the same way regardless of where their value comes from, as specified by the order line
+- a step which always provides a value ends the cascade: the title, `default(...)` alone or `by-metadata:` with `default(...)`. Any cascade step after it would never be used and is reported as an error
+- a cascade step starting with `default(` is recognized without the order lexeme, the same as when written as e.g. `< default(zzz)` or `< a-z default(zzz)`
+
+### Cascading the secondary sorting order
+
+An order line can specify two sorting levels, separated by `,`. Each cascade step can also specify two levels and each level is cascaded independently.
+To cascade only the secondary level, start the cascade step with `,` (empty primary level):
+
+```yaml
+---
+sorting-spec: |
+  /:files
+    < a-z by-metadata: series, > a-z by-metadata: volume
+      < by-metadata: collection, > by-metadata: part
+        , default(0)
+---
+```
+
+Notes are sorted by `series` (or by `collection` when missing). Notes with equal values are sorted by `volume` in reverse order, then by `part` when `volume` is missing, and by `0` when both are missing.
+
+> NOTE
+>
+> In a `sorting-spec: |` YAML entry the indentation is made of spaces, tabs are not allowed by YAML
 
 [🔼 Back To Top](#table-of-contents)

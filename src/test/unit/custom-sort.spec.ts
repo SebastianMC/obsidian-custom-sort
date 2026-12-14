@@ -37,7 +37,8 @@ import {
 } from '../../custom-sort/custom-sort-types';
 import {
 	CompoundDashNumberNormalizerFn,
-	CompoundDotRomanNumberNormalizerFn
+	CompoundDotRomanNumberNormalizerFn,
+	SortingSpecProcessor
 } from "../../custom-sort/sorting-spec-processor";
 import {
 	BookmarksPluginInterface
@@ -59,7 +60,8 @@ import {
 	mockTFolderWithChildren
 } from "../mocks";
 import {
-	_unitTests as extractorsUnitTests
+	_unitTests as extractorsUnitTests,
+	MDataExtractor
 } from "../../custom-sort/mdata-extractors";
 
 const MockedLoc: Pos = {
@@ -2515,6 +2517,118 @@ describe('determineSortingGroup', () => {
 			expect([...items].sort(sorterFn).map((it) => it.sortString)).toEqual(['Ref1', 'Ref3', 'Ref2'])
 			const reverseSorterFn = sorterByMetadataField(true, undefined, CollatorCompare)
 			expect([...items].sort(reverseSorterFn).map((it) => it.sortString)).toEqual(['Ref2', 'Ref3', 'Ref1'])
+		})
+	})
+
+	describe('when sort by metadata with cascading value providers is involved', () => {
+		const ctxWithFrontmatters = (fm: {[path: string]: {[key: string]: any}}): ProcessingContext => ({
+			_mCache: {
+				getCache: (path: string): CachedMetadata | undefined => fm[path] ? {frontmatter: {...fm[path], position: MockedLoc}} : undefined
+			} as MetadataCache
+		} as ProcessingContext)
+		const specWithCascade = (cascade: Array<CustomSort>, mdataExtractor?: MDataExtractor): CustomSortSpec => ({
+			targetFoldersPaths: ['/'],
+			groups: [{
+				type: CustomSortGroupType.ExactPrefix,
+				exactPrefix: 'Ref',
+				sorting: {order: CustomSortOrder.byMetadataFieldAlphabetical, byMetadata: 'm1', metadataValueExtractor: mdataExtractor, cascade: cascade},
+				secondarySorting: {order: CustomSortOrder.byMetadataFieldAlphabetical, byMetadata: 'mdata-2', cascade: [{order: CustomSortOrder.alphabetical}]},
+			}],
+			defaultSorting: {order: CustomSortOrder.byMetadataFieldTrueAlphabetical, byMetadata: 'mdata-3', cascade: [{order: CustomSortOrder.byMetadataFieldTrueAlphabetical, byMetadata: 'mdata-3b'}]},
+			defaultSecondarySorting: {order: CustomSortOrder.byMetadataFieldTrueAlphabetical, cascade: [{order: CustomSortOrder.byMetadataFieldTrueAlphabetical, metadataDefaultValue: 'def 4', defaultValueOnly: true}]},
+		})
+		const CASCADE: Array<CustomSort> = [
+			{order: CustomSortOrder.byMetadataFieldAlphabetical, byMetadata: 'm2'},
+			{order: CustomSortOrder.byMetadataFieldAlphabetical, byMetadata: 'm3', metadataDefaultValue: 'def 3'},
+		]
+		const FILE_PATH = 'Some parent folder/References.md'
+		it.each([
+			['no frontmatter at all', undefined, 'def 3'],
+			['the first value present', {m1: 'v1', m2: 'v2', m3: 'v3'}, 'v1'],
+			['the first value missing', {m2: 'v2', m3: 'v3'}, 'v2'],
+			['the first value empty', {m1: null, m2: 'v2', m3: 'v3'}, 'v2'],
+			['the first value false', {m1: false, m2: 'v2'}, false],
+			['the first value empty string', {m1: '', m2: 'v2'}, ''],
+			['the first two values missing', {m3: 'v3'}, 'v3'],
+			['all values missing', {other: 'x'}, 'def 3'],
+		])('should use the first value available in the cascade when %s', (_: string, frontmatter: {[key: string]: any}|undefined, expected: any) => {
+			const file: TFile = mockTFile('References', 'md', 111, MOCK_TIMESTAMP + 222, MOCK_TIMESTAMP + 333);
+			const result = determineSortingGroup(file, specWithCascade(CASCADE), ctxWithFrontmatters(frontmatter ? {[FILE_PATH]: frontmatter} : {}))
+			expect(result.metadataFieldValue).toStrictEqual(expected)
+		})
+		it('should apply the cascade at every level independently', () => {
+			const file: TFile = mockTFile('References', 'md', 111, MOCK_TIMESTAMP + 222, MOCK_TIMESTAMP + 333);
+			const result = determineSortingGroup(file, specWithCascade(CASCADE), ctxWithFrontmatters({[FILE_PATH]: {'mdata-3b': 'value 3b'}}))
+			expect(result).toEqual({
+				groupIdx: 0,
+				isFolder: false,
+				sortString: "References",
+				sortStringWithExt: "References.md",
+				ctime: MOCK_TIMESTAMP + 222,
+				mtime: MOCK_TIMESTAMP + 333,
+				path: FILE_PATH,
+				metadataFieldValue: 'def 3',
+				metadataFieldValueSecondary: 'References',
+				metadataFieldValueForDerived: 'value 3b',
+				metadataFieldValueForDerivedSecondary: 'def 4',
+			} as FolderItemForSorting);
+		})
+		it.each([
+			[CustomSortOrder.alphabetical, 'References'],
+			[CustomSortOrder.alphabeticalReverse, 'References'],
+			[CustomSortOrder.trueAlphabetical, 'References'],
+			[CustomSortOrder.excelBase26, 'References'],
+			[CustomSortOrder.vscUnicode, 'References'],
+			[CustomSortOrder.alphabeticalWithFileExt, 'References.md'],
+			[CustomSortOrder.alphabeticalReverseWithFileExt, 'References.md'],
+			[CustomSortOrder.trueAlphabeticalReverseWithFileExt, 'References.md'],
+			[CustomSortOrder.vscUnicodeNatural, 'References.md'],
+		])('should use the title as the value of the cascade step of order %s', (order: CustomSortOrder, expected: string) => {
+			const file: TFile = mockTFile('References', 'md', 111, MOCK_TIMESTAMP + 222, MOCK_TIMESTAMP + 333);
+			const result = determineSortingGroup(file, specWithCascade([{order: order}]), ctxWithFrontmatters({}))
+			expect(result.metadataFieldValue).toBe(expected)
+		})
+		it('should use the default metadata field or the with-metadata: field for the cascade step without metadata name', () => {
+			const file: TFile = mockTFile('References', 'md', 111, MOCK_TIMESTAMP + 222, MOCK_TIMESTAMP + 333);
+			const spec: CustomSortSpec = specWithCascade([{order: CustomSortOrder.byMetadataFieldAlphabetical}])
+			const ctx = ctxWithFrontmatters({[FILE_PATH]: {'sort-index-value': 'siv', 'grouping-field': 'gf'}})
+			expect(determineSortingGroup(file, spec, ctx).metadataFieldValue).toBe('siv')
+			spec.groups[0].withMetadataFieldName = 'grouping-field'
+			expect(determineSortingGroup(file, spec, ctx).metadataFieldValue).toBe('gf')
+		})
+		it('should apply the value extractor of each step independently and continue the cascade when nothing is extracted', () => {
+			const file: TFile = mockTFile('References', 'md', 111, MOCK_TIMESTAMP + 222, MOCK_TIMESTAMP + 333);
+			const spec: CustomSortSpec = specWithCascade([
+				{order: CustomSortOrder.byMetadataFieldAlphabetical, byMetadata: 'm2', metadataValueExtractor: extractorsUnitTests.extractorFnForDate_mmddyyyy},
+				{order: CustomSortOrder.byMetadataFieldAlphabetical, metadataDefaultValue: 'zzz', defaultValueOnly: true}
+			], extractorsUnitTests.extractorFnForDate_ddmmyyyy)
+			expect(determineSortingGroup(file, spec, ctxWithFrontmatters({[FILE_PATH]: {m1: '13/02/2000', m2: '02/14/2001'}})).metadataFieldValue)
+				.toBe(extractorsUnitTests.extractorFnForDate_ddmmyyyy('13/02/2000'))
+			expect(determineSortingGroup(file, spec, ctxWithFrontmatters({[FILE_PATH]: {m1: 'not a date', m2: '02/14/2001'}})).metadataFieldValue)
+				.toBe(extractorsUnitTests.extractorFnForDate_mmddyyyy('02/14/2001'))
+			expect(determineSortingGroup(file, spec, ctxWithFrontmatters({[FILE_PATH]: {m2: 'not a date'}})).metadataFieldValue)
+				.toBe('zzz')
+		})
+		it('should sort items by values from the cascade, interleaved (parsed sorting spec)', () => {
+			const parsed = new SortingSpecProcessor().parseSortSpecFromText([
+				'target-folder: /',
+				'/:files',
+				'  < a-z by-metadata: title-override',
+				'    < by-metadata: alt-title',
+				'      < a-z'
+			], 'mock-folder', 'custom-name-note.md')
+			const spec: CustomSortSpec = parsed!.sortSpecByPath!['/']
+			const ctx = ctxWithFrontmatters({
+				'Some parent folder/A.md': {'title-override': 'm'},
+				'Some parent folder/B.md': {'alt-title': 'c'},
+				'Some parent folder/C.md': {'title-override': 'a', 'alt-title': 'z'},
+				'Some parent folder/D.md': {},
+				'Some parent folder/x.md': {'title-override': null, 'alt-title': null},
+			})
+			const items = ['A', 'B', 'C', 'D', 'x'].map((name) => determineSortingGroup(mockTFile(name, 'md', 111, MOCK_TIMESTAMP, MOCK_TIMESTAMP), spec, ctx))
+			expect(items.map((it) => it.metadataFieldValue)).toEqual(['m', 'c', 'a', 'D', 'x'])
+			const sorterFn = getSorterFnFor(spec.groups[0].sorting!.order, undefined, SortingLevelId.forPrimary)
+			expect([...items].sort(sorterFn).map((it) => it.sortString)).toEqual(['C', 'B', 'D', 'A', 'x'])
 		})
 	})
 
