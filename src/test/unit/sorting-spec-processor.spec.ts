@@ -3060,7 +3060,7 @@ describe('SortingSpecProcessor error detection and reporting', () => {
 		expect(result).toBeNull()
 		expect(errorsLogger).toHaveBeenCalledTimes(2)
 		expect(errorsLogger).toHaveBeenNthCalledWith(1,
-			`${ERR_PREFIX} 7:InvalidAttributeValue Sorting by metadata requires one of alphabetical or unicode orders ${ERR_SUFFIX_IN_LINE(2)}`)
+			`${ERR_PREFIX} 7:InvalidAttributeValue Sorting by metadata requires one of alphabetical, unicode or excel-base26 orders ${ERR_SUFFIX_IN_LINE(2)}`)
 		expect(errorsLogger).toHaveBeenNthCalledWith(2, ERR_LINE_TXT('< modified by-metadata:'))
 	})
 	it('should recognize unsupported order for by-metadata: (ui selected order)', () => {
@@ -3071,7 +3071,7 @@ describe('SortingSpecProcessor error detection and reporting', () => {
 		expect(result).toBeNull()
 		expect(errorsLogger).toHaveBeenCalledTimes(2)
 		expect(errorsLogger).toHaveBeenNthCalledWith(1,
-			`${ERR_PREFIX} 7:InvalidAttributeValue Sorting by metadata requires one of alphabetical or unicode orders ${ERR_SUFFIX_IN_LINE(2)}`)
+			`${ERR_PREFIX} 7:InvalidAttributeValue Sorting by metadata requires one of alphabetical, unicode or excel-base26 orders ${ERR_SUFFIX_IN_LINE(2)}`)
 		expect(errorsLogger).toHaveBeenNthCalledWith(2, ERR_LINE_TXT('< ui selected by-metadata:'))
 	})
 	it('should reject superfluous unrecognized text case A', () => {
@@ -3865,7 +3865,7 @@ describe('SortingSpecProcessor by-metadata: ... default()', () => {
 		const result = processor.parseSortSpecFromText(inputTxtArr, 'mock-folder', 'custom-name-note.md')
 		expect(result).toBeNull()
 		expect(errorsLogger).toHaveBeenNthCalledWith(1,
-			`${ERR_PREFIX} 7:InvalidAttributeValue Sorting by metadata requires one of alphabetical or unicode orders ${ERR_SUFFIX_IN_LINE(2)}`)
+			`${ERR_PREFIX} 7:InvalidAttributeValue Sorting by metadata requires one of alphabetical, unicode or excel-base26 orders ${ERR_SUFFIX_IN_LINE(2)}`)
 	})
 })
 
@@ -3932,6 +3932,52 @@ describe('SortingSpecProcessor by-metadata: with unicode orders', () => {
 		const result = processor.parseSortSpecFromText(inputTxtArr, 'mock-folder', 'custom-name-note.md')
 		expect(result).toBeNull()
 		expect(errorsLogger).toHaveBeenNthCalledWith(1,
-			`${ERR_PREFIX} 7:InvalidAttributeValue Sorting by metadata requires one of alphabetical or unicode orders ${ERR_SUFFIX_IN_LINE(2)}`)
+			`${ERR_PREFIX} 7:InvalidAttributeValue Sorting by metadata requires one of alphabetical, unicode or excel-base26 orders ${ERR_SUFFIX_IN_LINE(2)}`)
+	})
+})
+
+describe('SortingSpecProcessor excel-base26 order', () => {
+	let processor: SortingSpecProcessor;
+	beforeEach(() => {
+		processor = new SortingSpecProcessor(errorsLogger);
+		errorsLogger.mockReset()
+	});
+	it.each([
+		['< excel-base26', {order: CustomSortOrder.excelBase26}],
+		['> excel-base26', {order: CustomSortOrder.excelBase26Reverse}],
+		['order-asc: excel-base26', {order: CustomSortOrder.excelBase26}],
+		['order-desc: Excel-Base26', {order: CustomSortOrder.excelBase26Reverse}],
+		['< excel-base26 by-metadata: column', {order: CustomSortOrder.byMetadataFieldExcelBase26, byMetadata: 'column'}],
+		['> excel-base26 by-metadata: column default(zzz)', {order: CustomSortOrder.byMetadataFieldExcelBase26Reverse, byMetadata: 'column', metadataDefaultValue: 'zzz'}],
+	])('should recognize >%s<', (orderSpecLine: string, expected: object) => {
+		const inputTxtArr: Array<string> = [
+			'target-folder: /',
+			orderSpecLine
+		]
+		const result = processor.parseSortSpecFromText(inputTxtArr, 'mock-folder', 'custom-name-note.md')
+		expect(errorsLogger).not.toHaveBeenCalled()
+		expect(result?.sortSpecByPath!['/'].defaultSorting).toEqual(expected)
+	})
+	it('should support excel-base26 at both levels of a group', () => {
+		const inputTxtArr: Array<string> = [
+			'target-folder: /',
+			'/:files ...',
+			'  > excel-base26, < excel-base26 by-metadata: column'
+		]
+		const result = processor.parseSortSpecFromText(inputTxtArr, 'mock-folder', 'custom-name-note.md')
+		expect(errorsLogger).not.toHaveBeenCalled()
+		const group = result?.sortSpecByPath!['/'].groups[0]
+		expect(group?.sorting).toEqual({order: CustomSortOrder.excelBase26Reverse})
+		expect(group?.secondarySorting).toEqual({order: CustomSortOrder.byMetadataFieldExcelBase26, byMetadata: 'column'})
+	})
+	it('should reject a text directly after excel-base26', () => {
+		const inputTxtArr: Array<string> = [
+			'target-folder: /',
+			'< excel-base26x'
+		]
+		const result = processor.parseSortSpecFromText(inputTxtArr, 'mock-folder', 'custom-name-note.md')
+		expect(result).toBeNull()
+		expect(errorsLogger).toHaveBeenNthCalledWith(1,
+			`${ERR_PREFIX} 7:InvalidAttributeValue Primary sorting order contains unrecognized text: >>> x <<< ${ERR_SUFFIX_IN_LINE(2)}`)
 	})
 })

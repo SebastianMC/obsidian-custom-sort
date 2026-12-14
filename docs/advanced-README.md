@@ -539,7 +539,7 @@ Then the remaining notes (not having the `Pages` metadata) are sorted by modific
 
 > NOTE
 >
-> Sorting by metadata supports the alphabetical orders `a-z`, `a-z.`, `true a-z`, `true a-z.` and the unicode orders `vsc-unicode` (`unicode-charcode`) and `vsc-unicode-natural` (`unicode-charcode-natural`), ascending and descending, e.g. `< vsc-unicode-natural by-metadata: Pages`.
+> Sorting by metadata supports the alphabetical orders `a-z`, `a-z.`, `true a-z`, `true a-z.`, the unicode orders `vsc-unicode` (`unicode-charcode`) and `vsc-unicode-natural` (`unicode-charcode-natural`) and the `excel-base26` order, ascending and descending, e.g. `< vsc-unicode-natural by-metadata: Pages`.
 > The values are compared in the same way as the names for these orders, e.g. `vsc-unicode` puts uppercase letters before lowercase ones. Numbers and other non-text values are compared as text.
 > Other orders, e.g. `modified` or `files-first`, are reported as an error when used with `by-metadata:`.
 

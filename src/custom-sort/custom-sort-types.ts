@@ -53,8 +53,10 @@ export enum CustomSortOrder {
 	byMetadataFieldVscUnicodeReverse,
 	byMetadataFieldVscUnicodeNatural,
 	byMetadataFieldVscUnicodeNaturalReverse,
-	//excel,
-	//base26 = excel,  // Same as excel
+	excelBase26, // like Excel column names: a ... z, aa ... zz, aaa ... zzz, case-insensitive, only the first 3 characters matter
+	excelBase26Reverse,
+	byMetadataFieldExcelBase26,
+	byMetadataFieldExcelBase26Reverse,
 	default = alphabeticalWithFilesPreferred
 }
 

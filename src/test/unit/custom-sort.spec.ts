@@ -9,6 +9,7 @@ import {
 import {
 	CollatorCompare,
 	DEFAULT_FOLDER_CTIME,
+	ExcelBase26Compare,
 	DEFAULT_FOLDER_MTIME,
 	determineFolderDatesIfNeeded,
 	determineSortingGroup,
@@ -3212,5 +3213,63 @@ describe('sorting by metadata with unicode orders', () => {
 		expect(result.metadataFieldValueSecondary).toBe('def 2')
 		expect(result.metadataFieldValueForDerived).toBe('value 3')
 		expect(result.metadataFieldValueForDerivedSecondary).toBe('def 4')
+	})
+})
+
+describe('ExcelBase26Compare', () => {
+	const sign = (n: number) => n < 0 ? -1 : (n > 0 ? 1 : 0)
+	it.each([
+		['a', 'b', -1],
+		['z', 'aa', -1],      // shorter goes first
+		['zz', 'aaa', -1],
+		['aa', 'ab', -1],
+		['az', 'ba', -1],
+		['zzz', 'aaa', 1],
+		['b', 'a', 1],
+		['a', 'a', 0],
+		['A', 'a', 0],        // case-insensitive
+		['Ab', 'aB', 0],
+		['abc', 'abcd', 0],   // characters after the 3rd have no influence
+		['abcz', 'abca', 0],
+		['abcd', 'abd', -1],  // only 'abc' vs 'abd' compared
+		['zzzz', 'aaaa', 1],
+		['', 'a', -1],
+		['', '', 0],
+		['a1', 'aa', -1],     // characters other than letters count, compared as with true a-z
+		['b', 'a1', -1],
+		['1', 'a', -1],
+	])('comparing >%s< and >%s< should give %s', (a: string, b: string, expected: number) => {
+		expect(sign(ExcelBase26Compare(a, b))).toBe(expected)
+		expect(sign(ExcelBase26Compare(b, a))).toBe(-expected || 0)
+	})
+	it('should order the Excel column names', () => {
+		const names = ['aaa', 'B', 'ZZ', 'a', 'Aa', 'zzz', 'z', 'ab', 'AAB', 'ba']
+		expect([...names].sort(ExcelBase26Compare)).toEqual(['a', 'B', 'z', 'Aa', 'ab', 'ba', 'ZZ', 'aaa', 'AAB', 'zzz'])
+	})
+})
+
+describe('sorting with excel-base26 order', () => {
+	const item = (name: string, v?: any): FolderItemForSorting => ({
+		sortString: name,
+		sortStringWithExt: `${name}.md`,
+		metadataFieldValue: v,
+		metadataFieldValueSecondary: v,
+		metadataFieldValueForDerived: v,
+		metadataFieldValueForDerivedSecondary: v
+	} as FolderItemForSorting)
+	it('should sort item names, ascending and descending', () => {
+		const items = ['c', 'AB', 'b', 'zz', 'Aaa'].map((n) => item(n))
+		expect([...items].sort(getSorterFnFor(CustomSortOrder.excelBase26)).map((it) => it.sortString))
+			.toEqual(['b', 'c', 'AB', 'zz', 'Aaa'])
+		expect([...items].sort(getSorterFnFor(CustomSortOrder.excelBase26Reverse)).map((it) => it.sortString))
+			.toEqual(['Aaa', 'zz', 'AB', 'c', 'b'])
+	})
+	it.each([SortingLevelId.forPrimary, SortingLevelId.forSecondary, SortingLevelId.forDerivedPrimary, SortingLevelId.forDerivedSecondary])
+	('should sort by metadata at sorting level %s, items without the metadata last', (level: SortingLevelId) => {
+		const items = [item('n1', 'zz'), item('n2', undefined), item('n3', 'B'), item('n4', 'aa'), item('n5', 'col a')]
+		expect([...items].sort(getSorterFnFor(CustomSortOrder.byMetadataFieldExcelBase26, undefined, level)).map((it) => it.sortString))
+			.toEqual(['n3', 'n4', 'n1', 'n5', 'n2'])
+		expect([...items].sort(getSorterFnFor(CustomSortOrder.byMetadataFieldExcelBase26Reverse, undefined, level)).map((it) => it.sortString))
+			.toEqual(['n5', 'n1', 'n4', 'n3', 'n2'])
 	})
 })

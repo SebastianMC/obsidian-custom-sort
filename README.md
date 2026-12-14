@@ -155,7 +155,8 @@ The list of automatic sorting orders includes:
 - `by-bookmarks-order` - reflect the order of selected group of items in Bookmarks
 - `files-first` or `folders-first` - self explaining
 - `vsc-unicode` or `unicode-charcode` - tricky for geeks
-- `by-metadata:` modifier to use specific metadata for sorting, with one of alphabetical orders or `vsc-unicode` / `vsc-unicode-natural`, for example `< vsc-unicode-natural by-metadata: Pages`
+- `excel-base26` - like Excel column names: `a` ... `z`, `aa` ... `zz`, `aaa` ... `zzz`. Case-insensitive, only the first 3 characters matter
+- `by-metadata:` modifier to use specific metadata for sorting, with one of alphabetical orders, `vsc-unicode` / `vsc-unicode-natural` or `excel-base26`, for example `< vsc-unicode-natural by-metadata: Pages`
 - `using-extractor:` in connection with `by-metadata:` to use only part of metadata value, for example a date in specified format
 - `default(...)` at the end of `by-metadata:` to sort items without the metadata as if they had the specified value, for example `by-metadata: priority default(5)`. See [Default values for sorting by metadata](docs/manual.md#default-values-for-sorting-by-metadata)
 - `with-metadata: ... matching: ...` to group notes and folders by the value of metadata, for example `with-metadata: status matching: value(reading)`. See [Grouping by metadata values](docs/manual.md#grouping-by-metadata-values)

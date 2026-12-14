@@ -151,7 +151,8 @@ const OrderLiterals: { [key: string]: CustomSortOrderAscDescPair } = {
 	'vsc-unicode-natural': {asc: CustomSortOrder.vscUnicodeNatural, desc: CustomSortOrder.vscUnicodeNaturalReverse},
 	'unicode-charcode-natural': {asc: CustomSortOrder.vscUnicodeNatural, desc: CustomSortOrder.vscUnicodeNaturalReverse},
 	'vsc-unicode': {asc: CustomSortOrder.vscUnicode, desc: CustomSortOrder.vscUnicodeReverse},
-	'unicode-charcode': {asc: CustomSortOrder.vscUnicode, desc: CustomSortOrder.vscUnicodeReverse}
+	'unicode-charcode': {asc: CustomSortOrder.vscUnicode, desc: CustomSortOrder.vscUnicodeReverse},
+	'excel-base26': {asc: CustomSortOrder.excelBase26, desc: CustomSortOrder.excelBase26Reverse}
 }
 
 const OrderByMetadataLexeme: string = 'by-metadata:'
@@ -260,7 +261,8 @@ const OrdersSupportedByMetadata: { [key in CustomSortOrder]?: CustomSortOrder} =
 	[CustomSortOrder.vscUnicodeReverse]: CustomSortOrder.byMetadataFieldVscUnicodeReverse,
 	[CustomSortOrder.vscUnicodeNatural]: CustomSortOrder.byMetadataFieldVscUnicodeNatural,
 	[CustomSortOrder.vscUnicodeNaturalReverse]: CustomSortOrder.byMetadataFieldVscUnicodeNaturalReverse,
-	//[CustomSortOrder.excel]: to be added when the 'excel' order is implemented
+	[CustomSortOrder.excelBase26]: CustomSortOrder.byMetadataFieldExcelBase26,
+	[CustomSortOrder.excelBase26Reverse]: CustomSortOrder.byMetadataFieldExcelBase26Reverse,
 }
 
 const CURRENT_FOLDER_SYMBOL: string = '.'
@@ -1670,7 +1672,7 @@ export class SortingSpecProcessor {
 						order = OrdersSupportedByMetadata[order]
 					}
 					if (!order) {
-						return new AttrError(`Sorting by metadata requires one of alphabetical or unicode orders`)
+						return new AttrError(`Sorting by metadata requires one of alphabetical, unicode or excel-base26 orders`)
 					}
 				}
 			} else {
