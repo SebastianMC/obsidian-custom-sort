@@ -102,6 +102,25 @@ sorting-spec: |
 This will enforce the order as you listed inside the YAML
 
 ---
+## Let an AI chat write the sorting specification for you
+
+Describe the order you want in your own words and let an AI chat turn it into a ready-to-use sorting specification:
+
+1. Start a chat with an AI assistant of your choice (ChatGPT, Claude, a local model or a similar one)
+2. Copy & paste the content of the [CREATE-SORTING-SPEC-WITH-AI.md](CREATE-SORTING-SPEC-WITH-AI.md) file into the chat,
+   or attach the file to the chat
+3. Describe the desired sorting in natural language, for example:
+   _"In my Projects folder show the active projects first, sorted by due date, then the rest alphabetically, and push the Archive folder to the bottom"_.
+   Mention the names of your folders, a few example names of notes and the metadata (properties) you use, if relevant
+4. The AI creates the `sorting-spec:` to put in the front matter of a note in your vault, e.g. in a `sortspec` note in the folder
+5. Click the ribbon icon of the plugin to apply the specification
+6. If there are problems (an error is reported or the sorting doesn't work as desired), ask the chat for help:
+   paste the error message or describe what's wrong
+
+The [CREATE-SORTING-SPEC-WITH-AI.md](CREATE-SORTING-SPEC-WITH-AI.md) is self-contained: it carries the full syntax, the rules,
+the explanation of error messages and many examples, so the AI doesn't need any other documentation or web access.
+
+---
 ## Editing multi-line properties in the new YAML properties editor (Obsidian 1.4 and newer)
 
 The newly introduced YAML properties editor (Obsidian 1.4 and newer) can make editing the multi-line text properties tricky and confusing.
