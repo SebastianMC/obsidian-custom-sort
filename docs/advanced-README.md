@@ -54,6 +54,13 @@ Take full control of the order of your notes and folders:
 
 For full version of the manual go to [manual](https://github.com/SebastianMC/obsidian-custom-sort/blob/master/docs/manual.md) and [syntax-reference](https://github.com/SebastianMC/obsidian-custom-sort/blob/master/docs/syntax-reference.md)
 
+> **Let an AI chat write the sorting specification for you**
+>
+> Paste or attach the [CREATE-SORTING-SPEC-WITH-AI.md](https://github.com/SebastianMC/obsidian-custom-sort/blob/master/CREATE-SORTING-SPEC-WITH-AI.md) file
+> to an AI chat (ChatGPT, Claude, a local model or a similar one) and describe the desired sorting in your own words.
+> The AI creates the ready-to-use `sorting-spec:` and helps with errors, if any.
+> The file is self-contained: the full syntax, the rules, the explanation of error messages and many examples.
+
 > **Quickstart**
 > 
 > 1. Download the **RAW CONTENT** of [sortspec.md](https://github.com/SebastianMC/obsidian-custom-sort/blob/master/docs/examples/quickstart/sortspec.md?plain=1) file and put it in any folder of your vault,
