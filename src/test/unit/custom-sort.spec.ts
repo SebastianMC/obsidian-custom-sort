@@ -15,6 +15,7 @@ import {
 	determineSortingGroup,
 	EQUAL_OR_UNCOMPARABLE,
 	FolderItemForSorting,
+	getComparator,
 	getSorterFnFor,
 	matchGroupRegex,
 	ProcessingContext,
@@ -2630,6 +2631,50 @@ describe('determineSortingGroup', () => {
 			const sorterFn = getSorterFnFor(spec.groups[0].sorting!.order, undefined, SortingLevelId.forPrimary)
 			expect([...items].sort(sorterFn).map((it) => it.sortString)).toEqual(['C', 'B', 'D', 'A', 'x'])
 		})
+		describe('with by-sorting-symbol', () => {
+			const FM: {[path: string]: {[key: string]: any}} = {
+				'Some parent folder/Plain A.md': {timestamp: '20/02/2024'},
+				'Some parent folder/Plain B.md': {timestamp: '01/04/2024'},
+				'Some parent folder/Mixed Feb-01-2024.md': {timestamp: '01/12/2024'},
+			}
+			const parseSpec = (orderLines: Array<string>): CustomSortSpec => new SortingSpecProcessor().parseSortSpecFromText([
+				'target-folder: /',
+				'  /+ ... \\[Mmm-dd-yyyy]',
+				'  /+ \\[dd-Mmm-yyyy] ...',
+				'  /+ with-metadata: timestamp',
+				...orderLines
+			], 'mock-folder', 'custom-name-note.md')!.sortSpecByPath!['/']
+			const determine = (spec: CustomSortSpec, names: Array<string>) =>
+				names.map((name) => determineSortingGroup(mockTFile(name, 'md', 111, MOCK_TIMESTAMP, MOCK_TIMESTAMP), spec, ctxWithFrontmatters(FM)))
+			it('should prefer the date from the title over the date from metadata, interleaved (combined groups)', () => {
+				const spec = parseSpec([
+					'     > a-z by-sorting-symbol',
+					'       > by-metadata: timestamp using-extractor: date(dd/mm/yyyy)'
+				])
+				const items = determine(spec, ['Meeting Mar-05-2024', '12-Jan-2024 Notes', 'Plain A', 'Plain B', 'Mixed Feb-01-2024'])
+				expect(items.map((it) => it.groupIdx)).toEqual([0, 0, 0, 0, 0])
+				expect(items.map((it) => it.metadataFieldValue)).toEqual([
+					'2024-03-05////Meeting Mar-05-2024',
+					'2024-01-12////12-Jan-2024 Notes',
+					'2024-02-20//',
+					'2024-04-01//',
+					'2024-02-01////Mixed Feb-01-2024'
+				])
+				const sorterFn = getSorterFnFor(spec.groups[0].sorting!.order, undefined, SortingLevelId.forPrimary)
+				expect([...items].sort(sorterFn).map((it) => it.sortString))
+					.toEqual(['Plain B', '2024-03-05////Meeting Mar-05-2024', 'Plain A', '2024-02-01////Mixed Feb-01-2024', '2024-01-12////12-Jan-2024 Notes'])
+			})
+			it('should give no value when the sorting symbol did not match and there is no cascade', () => {
+				const spec = parseSpec(['     > a-z by-sorting-symbol'])
+				expect(determine(spec, ['Plain A', 'Meeting Mar-05-2024']).map((it) => it.metadataFieldValue))
+					.toEqual([undefined, '2024-03-05////Meeting Mar-05-2024'])
+			})
+			it('should include the file extension for a-z.', () => {
+				const spec = parseSpec(['     < a-z. by-sorting-symbol'])
+				expect(determine(spec, ['Meeting Mar-05-2024']).map((it) => it.metadataFieldValue))
+					.toEqual(['2024-03-05////Meeting Mar-05-2024.md'])
+			})
+		})
 	})
 
 	it('should correctly apply priority group', () => {
@@ -2781,6 +2826,107 @@ describe('determineSortingGroup', () => {
 			mtime: MOCK_TIMESTAMP + 333,
 			path: 'Some parent folder/Hello :-).md'
 		});
+	})
+})
+
+describe('sorting with cascading value providers (parsed spec, full comparator chain)', () => {
+	const ctxFor = (fm: {[path: string]: {[key: string]: any}}, indexNoteBasename?: string): ProcessingContext => ({
+		_mCache: {
+			getCache: (path: string): CachedMetadata | undefined => fm[path] ? {frontmatter: {...fm[path], position: MockedLoc}} : undefined
+		} as MetadataCache,
+		plugin: { indexNoteBasename: () => indexNoteBasename } as any
+	} as ProcessingContext)
+	const parseSpec = (lines: Array<string>): CustomSortSpec => {
+		const errorsLogger = jest.fn()
+		const spec = new SortingSpecProcessor(errorsLogger).parseSortSpecFromText(['target-folder: /', ...lines], 'mock-folder', 'custom-name-note.md')?.sortSpecByPath!['/']
+		expect(errorsLogger).not.toHaveBeenCalled()
+		return spec!
+	}
+	// File names, each with optional frontmatter, in the folder 'Some parent folder' (see mockTFile)
+	const sortFiles = (spec: CustomSortSpec, files: {[name: string]: {[key: string]: any}|undefined}): Array<string> => {
+		const fm: {[path: string]: {[key: string]: any}} = {}
+		Object.entries(files).forEach(([name, frontmatter]) => { if (frontmatter) fm[`Some parent folder/${name}.md`] = frontmatter })
+		const items = Object.keys(files).map((name) => determineSortingGroup(mockTFile(name, 'md', 111, MOCK_TIMESTAMP, MOCK_TIMESTAMP), spec, ctxFor(fm)))
+		return items.sort(getComparator(spec)).map((it) => it.path.substring('Some parent folder/'.length))
+	}
+	it('should apply the cascaded primary order of a group and then its secondary order', () => {
+		const spec = parseSpec([
+			'/:files',
+			'  < a-z by-metadata: m1, < a-z by-metadata: s1',
+			'    < by-metadata: m2, < a-z',
+		])
+		expect(sortFiles(spec, {
+			'A': {m1: 'x', s1: '2'},
+			'B': {m2: 'x', s1: '1'},
+			'C': {m1: 'a'},
+			'D': {},
+			'E': {m2: 'x'},
+		})).toEqual(['C.md', 'B.md', 'A.md', 'E.md', 'D.md'])
+	})
+	it('should apply the cascaded folder-level order to a group without own order', () => {
+		const spec = parseSpec([
+			'< a-z by-metadata: m1',
+			'  < a-z',
+			'/:files',
+		])
+		expect(sortFiles(spec, {
+			'A': {m1: 'z'},
+			'B': undefined,
+			'C': {m1: 'a'},
+		})).toEqual(['C.md', 'B.md', 'A.md'])
+	})
+	it('should apply the cascaded folder-level secondary order with by-sorting-symbol, also to outsiders', () => {
+		const spec = parseSpec([
+			'< modified, > a-z by-sorting-symbol',
+			'  , > by-metadata: m1',
+			'/:files Chapter \\d+ ...',
+		])
+		expect(sortFiles(spec, {
+			'Chapter 2 intro': undefined,
+			'Notes': {m1: 'aaa'},
+			'Chapter 10 the end': {m1: 'zzz'},
+			'Other': {m1: 'zzz'},
+		})).toEqual(['Chapter 10 the end.md', 'Chapter 2 intro.md', 'Other.md', 'Notes.md'])
+	})
+	it('should compare values of different types from the cascade as text', () => {
+		const spec = parseSpec([
+			'/:files',
+			'  < a-z by-metadata: m1',
+			'    < a-z',
+		])
+		expect(sortFiles(spec, {
+			'A': {m1: 10},
+			'B': {m1: 5},
+			'7 days': undefined,
+			'C': {m1: false},
+			'flat': undefined,
+		})).toEqual(['B.md', '7 days.md', 'A.md', 'C.md', 'flat.md'])
+	})
+	it('should take the value of a cascade step from the index note of a folder first, then from the folder note', () => {
+		const spec = parseSpec([
+			'/folders',
+			'  < a-z by-metadata: m1',
+			'    < by-metadata: m2',
+		])
+		const fm = {
+			'Alpha/Alpha.md': {m2: 'from folder note'},
+			'Alpha/index.md': {m2: 'from index note'},
+		}
+		const folder: TFolder = mockTFolder('Alpha')
+		expect(determineSortingGroup(folder, spec, ctxFor(fm, 'index')).metadataFieldValue).toBe('from index note')
+		expect(determineSortingGroup(folder, spec, ctxFor(fm, 'other-index')).metadataFieldValue).toBe('from folder note')
+		expect(determineSortingGroup(folder, spec, ctxFor({...fm, 'Alpha/index.md': {m1: 'm1 from index note'}}, 'index')).metadataFieldValue).toBe('m1 from index note')
+	})
+	it('should use the normalized number matched by a numeric sorting symbol, for files and folders', () => {
+		const spec = parseSpec([
+			'% Part \\d+',
+			'  < a-z by-sorting-symbol',
+		])
+		const file = determineSortingGroup(mockTFile('Part 12', 'md', 111, MOCK_TIMESTAMP, MOCK_TIMESTAMP), spec, ctxFor({}))
+		const folder = determineSortingGroup(mockTFolder('Part 3'), spec, ctxFor({}))
+		expect(file.metadataFieldValue).toBe('00000012////Part 12')
+		expect(folder.metadataFieldValue).toBe('00000003////Part 3')
+		expect([file, folder].sort(getComparator(spec)).map((it) => it.path)).toEqual(['Part 3', 'Some parent folder/Part 12.md'])
 	})
 })
 

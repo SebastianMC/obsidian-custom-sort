@@ -80,6 +80,10 @@ export interface CustomSort {
 	// A step is by-metadata: (order is by-metadata), the title (order is not by-metadata) or a default(...) alone (defaultValueOnly)
 	cascade?: Array<CustomSort>
 	defaultValueOnly?: boolean  // cascade step consisting only of default(...), the metadataDefaultValue is the value
+	// The value is the part of the title matched by the sorting symbol of the group (e.g. \d+ or \[dd-Mmm-yyyy]), none if not matched
+	//    e.g. '> a-z by-sorting-symbol'. The order is the by-metadata variant, to compare it with values from metadata
+	bySortingSymbol?: boolean
+	sortingSymbolWithFileExt?: boolean  // by-sorting-symbol with the file extension, e.g. '< a-z. by-sorting-symbol'
 }
 
 export interface RecognizedSorting {

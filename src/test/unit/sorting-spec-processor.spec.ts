@@ -4027,9 +4027,9 @@ describe('SortingSpecProcessor cascading value providers (nested order lines)', 
 		[['/:files', '  < a-z by-metadata: m1', '  , < by-metadata: m2'], 4, `29:${NOT_NESTED}`],
 		[['/:files', '  < a-z by-metadata: m1', '  default(zzz)'], 4, `29:${NOT_NESTED}`],
 		// what can be cascaded
-		[['< modified', '  < a-z'], 3, '7:InvalidAttributeValue Primary sorting order cannot be cascaded, only the by-metadata: sorting can'],
-		[['< a-z', '  < a-z by-metadata: m1'], 3, '7:InvalidAttributeValue Primary sorting order cannot be cascaded, only the by-metadata: sorting can'],
-		[['< a-z by-metadata: m1, < modified', '  , < modified'], 3, '7:InvalidAttributeValue Secondary sorting order cannot be cascaded, only the by-metadata: sorting can'],
+		[['< modified', '  < a-z'], 3, '7:InvalidAttributeValue Primary sorting order cannot be cascaded, only the by-metadata: or by-sorting-symbol sorting can'],
+		[['< a-z', '  < a-z by-metadata: m1'], 3, '7:InvalidAttributeValue Primary sorting order cannot be cascaded, only the by-metadata: or by-sorting-symbol sorting can'],
+		[['< a-z by-metadata: m1, < modified', '  , < modified'], 3, '7:InvalidAttributeValue Secondary sorting order cannot be cascaded, only the by-metadata: or by-sorting-symbol sorting can'],
 		[['< a-z by-metadata: m1', '  , < a-z'], 3, '7:InvalidAttributeValue Secondary sorting order cannot be cascaded, the order line doesn\'t specify it'],
 		[['< a-z by-metadata: m1', '  < a-z, < a-z'], 3, '7:InvalidAttributeValue Secondary sorting order cannot be cascaded, the order line doesn\'t specify it'],
 		// the steps which are never used
@@ -4056,6 +4056,161 @@ describe('SortingSpecProcessor cascading value providers (nested order lines)', 
 		expect(result).toBeNull()
 		expect(errorsLogger).toHaveBeenCalledTimes(2)
 		expect(errorsLogger).toHaveBeenNthCalledWith(1, `${ERR_PREFIX} ${problem} ${ERR_SUFFIX_IN_LINE(lineNo)}`)
+		expect(errorsLogger).toHaveBeenNthCalledWith(2, ERR_LINE_TXT(lines[lineNo - 2]))
+	})
+})
+
+describe('SortingSpecProcessor cascading value providers - context of the order line', () => {
+	let processor: SortingSpecProcessor;
+	beforeEach(() => {
+		processor = new SortingSpecProcessor(errorsLogger);
+		errorsLogger.mockReset()
+	});
+	it('should treat an indented order line right after a folder-level order line as its cascade step, not as an order of the group above', () => {
+		const result = processor.parseSortSpecFromText([
+			'target-folder: /',
+			'/:files',
+			'< a-z by-metadata: m1',
+			'  < a-z'
+		], 'mock-folder', 'custom-name-note.md')
+		expect(errorsLogger).not.toHaveBeenCalled()
+		const spec = result?.sortSpecByPath!['/']
+		expect(spec?.defaultSorting?.cascade).toEqual([{order: CustomSortOrder.alphabetical}])
+		expect(spec?.groups[0].sorting).toBeUndefined()
+	})
+	it('should report an indented order line right after a not cascadable folder-level order line (before: the order of the group above)', () => {
+		const result = processor.parseSortSpecFromText([
+			'target-folder: /',
+			'/:files',
+			'< modified',
+			'  < a-z'
+		], 'mock-folder', 'custom-name-note.md')
+		expect(result).toBeNull()
+		expect(errorsLogger).toHaveBeenNthCalledWith(1,
+			`${ERR_PREFIX} 7:InvalidAttributeValue Primary sorting order cannot be cascaded, only the by-metadata: or by-sorting-symbol sorting can ${ERR_SUFFIX_IN_LINE(4)}`)
+	})
+	it('should keep the cascades of subsequent sections separate', () => {
+		const result = processor.parseSortSpecFromText([
+			'target-folder: A',
+			'< a-z by-metadata: m1',
+			'  < by-metadata: m2',
+			'target-folder: B',
+			'> a-z by-metadata: m3',
+			'  > a-z',
+		], 'mock-folder', 'custom-name-note.md')
+		expect(errorsLogger).not.toHaveBeenCalled()
+		expect(result?.sortSpecByPath!['A'].defaultSorting).toEqual({
+			order: CustomSortOrder.byMetadataFieldAlphabetical,
+			byMetadata: 'm1',
+			cascade: [{order: CustomSortOrder.byMetadataFieldAlphabetical, byMetadata: 'm2'}]
+		})
+		expect(result?.sortSpecByPath!['B'].defaultSorting).toEqual({
+			order: CustomSortOrder.byMetadataFieldAlphabeticalReverse,
+			byMetadata: 'm3',
+			cascade: [{order: CustomSortOrder.alphabeticalReverse}]
+		})
+	})
+	it('should end the cascade at the target-folder: line', () => {
+		const result = processor.parseSortSpecFromText([
+			'target-folder: A',
+			'< a-z by-metadata: m1',
+			'target-folder: B',
+			'  < a-z'
+		], 'mock-folder', 'custom-name-note.md')
+		expect(result).toBeNull()
+		expect(errorsLogger).toHaveBeenNthCalledWith(1,
+			`${ERR_PREFIX} 4:DanglingOrderAttr Nested (indented) attribute requires prior sorting group definition ${ERR_SUFFIX_IN_LINE(4)}`)
+	})
+	it('should treat a line starting with , after the target-folder: line as exact name of a group', () => {
+		const result = processor.parseSortSpecFromText([
+			'target-folder: A',
+			'< a-z by-metadata: m1',
+			'target-folder: B',
+			'  , x',
+		], 'mock-folder', 'custom-name-note.md')
+		expect(errorsLogger).not.toHaveBeenCalled()
+		expect(result?.sortSpecByPath!['B'].groups[0].exactText).toBe(', x')
+	})
+})
+
+describe('SortingSpecProcessor by-sorting-symbol', () => {
+	let processor: SortingSpecProcessor;
+	beforeEach(() => {
+		processor = new SortingSpecProcessor(errorsLogger);
+		errorsLogger.mockReset()
+	});
+	const parse = (inputTxtArr: Array<string>) =>
+		processor.parseSortSpecFromText(inputTxtArr, 'mock-folder', 'custom-name-note.md')?.sortSpecByPath!['/']
+	it.each([
+		['> a-z by-sorting-symbol', {order: CustomSortOrder.byMetadataFieldAlphabeticalReverse, bySortingSymbol: true, sortingSymbolWithFileExt: false}],
+		['< a-z. by-sorting-symbol', {order: CustomSortOrder.byMetadataFieldAlphabetical, bySortingSymbol: true, sortingSymbolWithFileExt: true}],
+		['sorting: a-z desc by-sorting-symbol', {order: CustomSortOrder.byMetadataFieldAlphabeticalReverse, bySortingSymbol: true, sortingSymbolWithFileExt: false}],
+		['order-asc: true a-z by-sorting-symbol // comment', {order: CustomSortOrder.byMetadataFieldTrueAlphabetical, bySortingSymbol: true, sortingSymbolWithFileExt: false}],
+		['< vsc-unicode-natural by-sorting-symbol', {order: CustomSortOrder.byMetadataFieldVscUnicodeNatural, bySortingSymbol: true, sortingSymbolWithFileExt: true}],
+		['> excel-base26 by-sorting-symbol', {order: CustomSortOrder.byMetadataFieldExcelBase26Reverse, bySortingSymbol: true, sortingSymbolWithFileExt: false}],
+	])('should parse >%s<', (orderLine: string, expected: CustomSort) => {
+		const spec = parse(['target-folder: /', orderLine])
+		expect(errorsLogger).not.toHaveBeenCalled()
+		expect(spec?.defaultSorting).toEqual(expected)
+	})
+	it('should parse by-sorting-symbol at the secondary level', () => {
+		const spec = parse(['target-folder: /', '< modified, > a-z by-sorting-symbol'])
+		expect(errorsLogger).not.toHaveBeenCalled()
+		expect(spec?.defaultSecondarySorting).toEqual({order: CustomSortOrder.byMetadataFieldAlphabeticalReverse, bySortingSymbol: true, sortingSymbolWithFileExt: false})
+	})
+	it('should parse the cascade from by-sorting-symbol to by-metadata: in combined groups', () => {
+		const spec = parse([
+			'target-folder: /',
+			'  /+ ... \\[Mmm-dd-yyyy]',
+			'  /+ \\[dd-Mmm-yyyy] ...',
+			'  /+ with-metadata: timestamp',
+			'     > a-z by-sorting-symbol',
+			'       > by-metadata: timestamp using-extractor: date(dd/mm/yyyy)',
+			'         > a-z',
+		])
+		expect(errorsLogger).not.toHaveBeenCalled()
+		const expected: CustomSort = {
+			order: CustomSortOrder.byMetadataFieldAlphabeticalReverse,
+			bySortingSymbol: true,
+			sortingSymbolWithFileExt: false,
+			cascade: [{
+				order: CustomSortOrder.byMetadataFieldAlphabeticalReverse,
+				byMetadata: 'timestamp',
+				metadataValueExtractor: _unitTests.extractorFnForDate_ddmmyyyy
+			}, {
+				order: CustomSortOrder.alphabeticalReverse
+			}]
+		}
+		expect(spec?.groups[0].sorting).toEqual(expected)
+		expect(spec?.groups[1].sorting).toBe(spec?.groups[2].sorting)
+		expect(spec?.groups[0].sorting).toBe(spec?.groups[2].sorting)
+	})
+	it.each([
+		['  > by-sorting-symbol', {order: CustomSortOrder.byMetadataFieldAlphabeticalReverse, bySortingSymbol: true, sortingSymbolWithFileExt: false}],
+		['  sorting: by-sorting-symbol', {order: CustomSortOrder.byMetadataFieldAlphabeticalReverse, bySortingSymbol: true, sortingSymbolWithFileExt: false}],
+		['  > a-z by-sorting-symbol', {order: CustomSortOrder.byMetadataFieldAlphabeticalReverse, bySortingSymbol: true, sortingSymbolWithFileExt: false}],
+		['  > a-z. by-sorting-symbol', {order: CustomSortOrder.byMetadataFieldAlphabeticalReverse, bySortingSymbol: true, sortingSymbolWithFileExt: true}],
+	])('should parse >%s< as a cascade step of by-metadata:, followed by a next step', (stepLine: string, expectedStep: CustomSort) => {
+		const spec = parse(['target-folder: /', '> a-z by-metadata: m1', stepLine, '    default(x)'])
+		expect(errorsLogger).not.toHaveBeenCalled()
+		expect(spec?.defaultSorting?.cascade).toEqual([
+			expectedStep,
+			{order: CustomSortOrder.byMetadataFieldAlphabeticalReverse, metadataDefaultValue: 'x', defaultValueOnly: true}
+		])
+	})
+	it.each([
+		[['< modified by-sorting-symbol'], 2, 'Sorting by sorting symbol requires one of alphabetical, unicode or excel-base26 orders'],
+		[['< a-z by-sorting-symbol default(5)'], 2, 'Primary sorting order contains unrecognized text: >>> default(5) <<<'],
+		[['< a-z by-sorting-symbol using-extractor: date(dd/mm/yyyy)'], 2, 'Primary sorting order contains unrecognized text: >>> using-extractor: date(dd/mm/yyyy) <<<'],
+		[['< a-z by-sorting-symbol x'], 2, 'Primary sorting order contains unrecognized text: >>> x <<<'],
+		[['< a-z by-metadata: m1', '  > by-sorting-symbol'], 3, 'Primary sorting order cascade step has to specify the same order and direction as the cascaded order'],
+		[['< a-z by-sorting-symbol', '  < true a-z by-metadata: m1'], 3, 'Primary sorting order cascade step has to specify the same order and direction as the cascaded order'],
+		[['< a-z by-sorting-symbol', '  < a-z', '    < by-sorting-symbol'], 4, 'Primary sorting order cascade step would never be used, the previous step always provides a value (the title or default(...))'],
+	])('should reject %j at line %s', (lines: Array<string>, lineNo: number, problem: string) => {
+		const result = processor.parseSortSpecFromText(['target-folder: /', ...lines], 'mock-folder', 'custom-name-note.md')
+		expect(result).toBeNull()
+		expect(errorsLogger).toHaveBeenCalledTimes(2)
+		expect(errorsLogger).toHaveBeenNthCalledWith(1, `${ERR_PREFIX} 7:InvalidAttributeValue ${problem} ${ERR_SUFFIX_IN_LINE(lineNo)}`)
 		expect(errorsLogger).toHaveBeenNthCalledWith(2, ERR_LINE_TXT(lines[lineNo - 2]))
 	})
 })

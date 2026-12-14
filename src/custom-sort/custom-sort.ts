@@ -30,6 +30,7 @@ import {
 	BookmarksPluginInterface
 } from "../utils/BookmarksCorePluginSignature";
 import {CustomSortPluginAPI} from "../custom-sort-plugin";
+import {OrdersOfTitleWithFileExt} from "./orders-of-title-with-file-ext";
 
 export interface ProcessingContext {
 	// For internal transient use
@@ -434,23 +435,16 @@ export const matchGroupRegex = (theRegex: RegExpSpec, nameForMatching: string): 
 	return [false, undefined, undefined]
 }
 
-// The orders which compare the title with the file extension, relevant to the title as a cascade step of by-metadata: sorting
-const OrdersOfTitleWithFileExt: Set<CustomSortOrder> = new Set<CustomSortOrder>([
-	CustomSortOrder.alphabeticalWithFileExt,
-	CustomSortOrder.alphabeticalReverseWithFileExt,
-	CustomSortOrder.trueAlphabeticalWithFileExt,
-	CustomSortOrder.trueAlphabeticalReverseWithFileExt,
-	CustomSortOrder.vscUnicodeNatural,
-	CustomSortOrder.vscUnicodeNaturalReverse,
-])
-
-// The value of the by-metadata: sorting and its cascade steps (if any), consulted in sequence until a value is found
-//    A step is by-metadata: (metadata name empty -> defaultMdataFieldName), the title or a default(...) alone
-const mdataValueFromFMCaches = (sorting: CustomSort, defaultMdataFieldName: string, sortString: string, sortStringWithExt: string, fc?: FrontMatterCache, fcPrio?: FrontMatterCache): any => {
+// The value of the by-metadata: or by-sorting-symbol sorting and its cascade steps (if any), consulted in sequence until a value is found
+//    A step is by-metadata: (metadata name empty -> defaultMdataFieldName), by-sorting-symbol (a value only if a sorting symbol matched),
+//    the title or a default(...) alone
+const mdataValueFromFMCaches = (sorting: CustomSort, defaultMdataFieldName: string, sortString: string, sortStringWithExt: string, sortingSymbolMatched: boolean, fc?: FrontMatterCache, fcPrio?: FrontMatterCache): any => {
 	for (const step of [sorting, ...(sorting.cascade ?? [])]) {
 		let value: any
 		if (step.defaultValueOnly) {
 			value = step.metadataDefaultValue
+		} else if (step.bySortingSymbol) {
+			value = sortingSymbolMatched ? (step.sortingSymbolWithFileExt ? sortStringWithExt : sortString) : undefined
 		} else if (!isByMetadata(step.order)) {
 			value = OrdersOfTitleWithFileExt.has(step.order) ? sortStringWithExt : sortString
 		} else {
@@ -673,12 +667,14 @@ export const determineSortingGroup = function (entry: TFile | TFolder, spec: Cus
 				}
 				const sortString: string = derivedText ?? basename
 				const sortStringWithExt: string = derivedText ? derivedTextWithExt! : entry.name
+				const sortingSymbolMatched: boolean = !!derivedText
 				if (isPrimaryOrderByMetadata) metadataValueToSortBy =
 					mdataValueFromFMCaches (
 						group.sorting!,
 						group.withMetadataFieldName || DEFAULT_METADATA_FIELD_FOR_SORTING,
 						sortString,
 						sortStringWithExt,
+						sortingSymbolMatched,
 						frontMatterCache,
 						prioFrontMatterCache)
 				if (isSecondaryOrderByMetadata) metadataValueSecondaryToSortBy =
@@ -687,6 +683,7 @@ export const determineSortingGroup = function (entry: TFile | TFolder, spec: Cus
 						group.withMetadataFieldName || DEFAULT_METADATA_FIELD_FOR_SORTING,
 						sortString,
 						sortStringWithExt,
+						sortingSymbolMatched,
 						frontMatterCache,
 						prioFrontMatterCache)
 				if (isDerivedPrimaryByMetadata) metadataValueDerivedPrimaryToSortBy =
@@ -695,6 +692,7 @@ export const determineSortingGroup = function (entry: TFile | TFolder, spec: Cus
 						DEFAULT_METADATA_FIELD_FOR_SORTING,
 						sortString,
 						sortStringWithExt,
+						sortingSymbolMatched,
 						frontMatterCache,
 						prioFrontMatterCache)
 				if (isDerivedSecondaryByMetadata) metadataValueDerivedSecondaryToSortBy =
@@ -703,6 +701,7 @@ export const determineSortingGroup = function (entry: TFile | TFolder, spec: Cus
 						DEFAULT_METADATA_FIELD_FOR_SORTING,
 						sortString,
 						sortStringWithExt,
+						sortingSymbolMatched,
 						frontMatterCache,
 						prioFrontMatterCache)
 			}

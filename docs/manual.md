@@ -33,6 +33,8 @@ Some sections added ad-hoc, to be integrated later
     - [Folders](#folders)
   - [Default values for sorting by metadata](#default-values-for-sorting-by-metadata)
   - [Cascading values for sorting by metadata](#cascading-values-for-sorting-by-metadata)
+    - [Cascading the secondary sorting order](#cascading-the-secondary-sorting-order)
+    - [The part of the title matched by the sorting symbol](#the-part-of-the-title-matched-by-the-sorting-symbol)
 
 # Hints, tips & tricks
 
@@ -719,13 +721,14 @@ This is different from the secondary sorting order (after `,`), which only sorts
 
 A cascade step can be:
 - another metadata: `< a-z by-metadata: alt-title`, with optional `using-extractor:` and `default(...)`, as for the order line
+- the part of the title matched by the sorting symbol: `< a-z by-sorting-symbol`, see [below](#the-part-of-the-title-matched-by-the-sorting-symbol)
 - the title of the item: `< a-z`, or `< a-z.` for the title with the file extension
 - a constant value: `default(zzz)`. Items without any of the metadata are sorted as if they had this value
 
 The rules:
 - each cascade step has to be indented deeper than the line before it, at least by one space. A cascade step with the same indentation as the previous step is reported as an error
 - the cascade steps go directly below the order line, at folder level and at group level. Empty lines and comments in between are allowed
-- only the `by-metadata:` order can be cascaded. A cascade under e.g. `> modified` is reported as an error
+- only the `by-metadata:` and `by-sorting-symbol` orders can be cascaded. A cascade under e.g. `> modified` is reported as an error
 - the order name and the direction in a cascade step are optional. They can be specified, yet they have to be the same as in the order line, e.g. under `> a-z by-metadata: rank` use `> a-z by-metadata: alt-rank`, `> by-metadata: alt-rank`, `sorting: by-metadata: alt-rank` or `> a-z`. The `a-z` and `a-z.` are treated as the same order
 - the items are compared in the same way regardless of where their value comes from, as specified by the order line
 - a step which always provides a value ends the cascade: the title, `default(...)` alone or `by-metadata:` with `default(...)`. Any cascade step after it would never be used and is reported as an error
@@ -747,6 +750,33 @@ sorting-spec: |
 ```
 
 Notes are sorted by `series` (or by `collection` when missing). Notes with equal values are sorted by `volume` in reverse order, then by `part` when `volume` is missing, and by `0` when both are missing.
+
+### The part of the title matched by the sorting symbol
+
+With `by-sorting-symbol` the value used for sorting is the part of the title matched by the sorting symbol of the group, e.g. by `\d+` or `\[dd-Mmm-yyyy]`.
+If the group has no sorting symbol, there is no value, the same as for missing metadata. Hence `by-sorting-symbol` doesn't end a cascade and can be followed by other cascade steps.
+
+For example, to sort notes by the date in the title, and the notes without a date in the title by the date in the `timestamp` metadata, all together:
+
+```yaml
+---
+sorting-spec: |
+  /+ ... \[Mmm-dd-yyyy]
+  /+ \[dd-Mmm-yyyy] ...
+  /+ with-metadata: timestamp
+    > a-z by-sorting-symbol
+      > by-metadata: timestamp using-extractor: date(dd/mm/yyyy)
+---
+```
+
+The notes like `Meeting Mar-05-2024` and `12-Jan-2024 Notes` are sorted by the date in the title, even if they have `timestamp` in metadata.
+The notes matched only by `with-metadata: timestamp` are sorted by the `timestamp`. The dates from the title and from the `date(...)` extractor have the same format, hence they are compared correctly.
+
+- `by-sorting-symbol` can be used in the order line and as a cascade step, at both sorting levels, with the same orders as `by-metadata:`: alphabetical, unicode or excel-base26
+- with `a-z.` the value includes the file extension
+- without a cascade, the items without the matched part go after the others (or before them, for the reverse order)
+- `using-extractor:` and `default(...)` can't follow `by-sorting-symbol`. For a fallback value use a `default(...)` cascade step
+- the [combined sorting groups](#combining-sorting-groups) share the sorting order, cascade included. The value comes from the sorting symbol of the group which matched the item
 
 > NOTE
 >

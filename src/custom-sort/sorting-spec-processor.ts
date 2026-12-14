@@ -51,6 +51,7 @@ import {
 	NO_PRIORITY
 } from "./folder-matching-rules"
 import {MDataExtractor, tryParseAsMDataExtractorSpec} from "./mdata-extractors";
+import {OrdersOfTitleWithFileExt} from "./orders-of-title-with-file-ext";
 import {
 	MDataMatcher,
 	tryParseAsMDataDefaultValueSpec,
@@ -170,6 +171,8 @@ const OrderLiterals: { [key: string]: CustomSortOrderAscDescPair } = {
 }
 
 const OrderByMetadataLexeme: string = 'by-metadata:'
+
+const OrderBySortingSymbolLexeme: string = 'by-sorting-symbol'
 
 const ValueExtractorLexeme: string = 'using-extractor:'
 
@@ -1684,7 +1687,13 @@ export class SortingSpecProcessor {
 			let metadataExtractor: MDataExtractor|undefined
 			let metadataDefaultValue: string|undefined
 			let defaultValueOnly: boolean = false
-			if (orderSpec.startsWith(OrderByMetadataLexeme)) {
+			let bySortingSymbol: boolean = false
+			if (orderSpec.startsWith(OrderBySortingSymbolLexeme)) {
+				// The value is the part of the title matched by the sorting symbol, compared in the same way as metadata values
+				applyToMetadata = true
+				bySortingSymbol = true
+				orderSpec = orderSpec.substring(OrderBySortingSymbolLexeme.length).trim()
+			} else if (orderSpec.startsWith(OrderByMetadataLexeme)) {
 				applyToMetadata = true
 				// The natural order of elements: by-metadata: <metadata name> using-extractor: <extractor> default(<value>)
 				//    each of them except by-metadata: is optional, the remaining text (if any) is reported as superfluous
@@ -1762,15 +1771,18 @@ export class SortingSpecProcessor {
 					return new AttrError(`${orderNameForErrorMsg} sorting order cannot be cascaded, the order line doesn't specify it`)
 				}
 				if (!MetadataOrders.has(cascaded.order)) {
-					return new AttrError(`${orderNameForErrorMsg} sorting order cannot be cascaded, only the by-metadata: sorting can`)
+					return new AttrError(`${orderNameForErrorMsg} sorting order cannot be cascaded, only the by-metadata: or by-sorting-symbol sorting can`)
 				}
 				const previousStep: CustomSort = cascaded.cascade?.[cascaded.cascade.length - 1] ?? cascaded
 				if (!MetadataOrders.has(previousStep.order) || previousStep.metadataDefaultValue !== undefined) {
 					return new AttrError(`${orderNameForErrorMsg} sorting order cascade step would never be used, the previous step always provides a value (the title or default(...))`)
 				}
 				// The order name and the direction are optional (inherited), yet if specified, they have to be the same as of the cascaded order
-				const orderPair: CustomSortOrderAscDescPair = orderName?.order ?? Object.values(OrderLiterals).find((pair) =>
-					toMetadataOrder(pair.asc) === cascaded.order || toMetadataOrder(pair.desc) === cascaded.order)!
+				//    When inherited, the order without the file extension is preferred, e.g. 'a-z' over 'a-z.' (relevant to by-sorting-symbol)
+				const isPairOfCascaded = (pair: CustomSortOrderAscDescPair) => toMetadataOrder(pair.asc) === cascaded.order || toMetadataOrder(pair.desc) === cascaded.order
+				const orderPair: CustomSortOrderAscDescPair = orderName?.order ??
+					Object.values(OrderLiterals).find((pair) => isPairOfCascaded(pair) && !OrdersOfTitleWithFileExt.has(pair.asc)) ??
+					Object.values(OrderLiterals).find(isPairOfCascaded)!
 				const stepOrder: CustomSortOrder = direction === Attribute.OrderAsc ? orderPair.asc : (
 					direction === Attribute.OrderDesc ? orderPair.desc : (
 						toMetadataOrder(orderPair.asc) === cascaded.order ? orderPair.asc : orderPair.desc
@@ -1785,21 +1797,24 @@ export class SortingSpecProcessor {
 					byMetadata: metadataName,
 					metadataValueExtractor: metadataExtractor,
 					metadataDefaultValue: metadataDefaultValue,
-					...(defaultValueOnly ? {defaultValueOnly: true} : {})
+					...(defaultValueOnly ? {defaultValueOnly: true} : {}),
+					...(bySortingSymbol ? {bySortingSymbol: true, sortingSymbolWithFileExt: OrdersOfTitleWithFileExt.has(stepOrder)} : {})
 				}
 				continue
 			}
 
 			let order: CustomSortOrder|undefined
+			let sortingSymbolWithFileExt: boolean = false
 			if (orderName) {
 				order = direction === Attribute.OrderDesc ? orderName.order.desc : orderName.order.asc
+				sortingSymbolWithFileExt = OrdersOfTitleWithFileExt.has(order)
 
 				if (applyToMetadata) {
 					if (order) {
 						order = OrdersSupportedByMetadata[order]
 					}
 					if (!order) {
-						return new AttrError(`Sorting by metadata requires one of alphabetical, unicode or excel-base26 orders`)
+						return new AttrError(`Sorting ${bySortingSymbol ? 'by sorting symbol' : 'by metadata'} requires one of alphabetical, unicode or excel-base26 orders`)
 					}
 				}
 			} else {
@@ -1810,7 +1825,8 @@ export class SortingSpecProcessor {
 				order: order!,
 				byMetadata: metadataName,
 				metadataValueExtractor: metadataExtractor,
-				metadataDefaultValue: metadataDefaultValue
+				metadataDefaultValue: metadataDefaultValue,
+				...(bySortingSymbol ? {bySortingSymbol: true, sortingSymbolWithFileExt: sortingSymbolWithFileExt} : {})
 			}
 		}
 		if (cascadeOf && !sortOrderSpec[0] && !sortOrderSpec[1]) {
