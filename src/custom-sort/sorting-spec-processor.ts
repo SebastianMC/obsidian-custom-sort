@@ -162,7 +162,8 @@ const ValueExtractorLexeme: string = 'using-extractor:'
 const OrderLevelsSeparator: string = ','
 
 // The default value starts with 'default(' at the beginning of the text or after a whitespace, e.g. 'by-metadata: priority default(5)'
-const MetadataDefaultValueStartRegex: RegExp = /(?:^|(?<=\s))default\(/
+//    The whitespace (if any) is captured, to be skipped when determining the start index. No lookbehind, for compatibility with older iOS
+const MetadataDefaultValueStartRegex: RegExp = /(^|\s)default\(/
 
 enum Attribute {
 	TargetFolder = 1, // Starting from 1 to allow: if (attribute) { ...
@@ -923,6 +924,21 @@ const extractIdentifier = (text: string, defaultResult?: string): string | undef
 	return identifier ? identifier : defaultResult
 }
 
+// Splits on the separator not preceded by the escape character \. The escape sequences are kept, they are resolved later
+//    An escaped character is a two-character token, hence e.g. in '\\,' the ',' is a separator (an escaped \ followed by ,)
+//    No lookbehind in regexp, for compatibility with older iOS
+const splitOrderLevels = (s: string): Array<string> => {
+	const levels: Array<string> = ['']
+	for (const t of s.match(/\\[^]|[^]/g) ?? []) {
+		if (t === OrderLevelsSeparator) {
+			levels.push('')
+		} else {
+			levels[levels.length - 1] += t
+		}
+	}
+	return levels
+}
+
 const ADJACENCY_ERROR: string = "Sorting symbol must not be directly adjacent to a wildcard because of potential performance problem. An additional explicit separator helps in such case."
 
 export class SortingSpecProcessor {
@@ -1568,7 +1584,7 @@ export class SortingSpecProcessor {
 			sortOrderSpecText = sortOrderSpecText.substring(0, sortOrderSpecText.indexOf(CommentPrefix))
 		}
 
-		const sortLevels: Array<string> = `${prefixLexeme||''} ${sortOrderSpecText}`.trim().split(OrderLevelsSeparator)
+		const sortLevels: Array<string> = splitOrderLevels(`${prefixLexeme||''} ${sortOrderSpecText}`.trim())
 		let sortOrderSpec: Array<CustomSort> = []
 
 		// Max two levels are supported, excess levels specs are ignored
@@ -1600,7 +1616,8 @@ export class SortingSpecProcessor {
 
 				// The metadata name (it can contain spaces) ends where the extractor or the default value starts
 				const extractorIdx: number = orderSpec.indexOf(ValueExtractorLexeme)
-				const defaultValueIdx: number = orderSpec.search(MetadataDefaultValueStartRegex)
+				const defaultValueMatch: RegExpMatchArray|null = orderSpec.match(MetadataDefaultValueStartRegex)
+				const defaultValueIdx: number = defaultValueMatch ? defaultValueMatch.index! + defaultValueMatch[1].length : -1
 				const metadataNameEndIdx: number = Math.min(
 					extractorIdx > -1 ? extractorIdx : orderSpec.length,
 					defaultValueIdx > -1 ? defaultValueIdx : orderSpec.length
