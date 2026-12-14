@@ -1,6 +1,6 @@
 > Document is partial, creation in progress
 > Please refer to [README.md](https://github.com/SebastianMC/obsidian-custom-sort/blob/master/README.md) and [advanced-README.md](https://github.com/SebastianMC/obsidian-custom-sort/blob/master/docs/advanced-README.md) for more usage examples
-> Check also [syntax-reference.md](https://github.com/SebastianMC/obsidian-custom-sort/blob/master/syntax-reference.md)
+> Check also [syntax-reference.md](https://github.com/SebastianMC/obsidian-custom-sort/blob/master/docs/syntax-reference.md)
 
 ---
 Some sections added ad-hoc, to be integrated later
