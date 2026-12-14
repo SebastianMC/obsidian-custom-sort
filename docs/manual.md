@@ -651,6 +651,7 @@ Compare with `with-metadata: status` without `matching:`, which matches if the m
 - in range edges also `,` and `]` have to be escaped, in `containsAny(...)` and `containsAll(...)` also `,`
 - leading and trailing spaces are significant in text values and default values: `value( a )` matches ` a ` and not `a`. To keep a leading or trailing space in a range edge, escape it: `range[\ a, b]`
 - the `...` inside of `with-metadata:` lines is not a wildcard, e.g. `value(wait...)` matches `wait...`
+- the `\` is an escape character also in the metadata name of `with-metadata:` and `by-metadata:`, e.g. `with-metadata: Smith\, John` or `< a-z by-metadata: C:\\notes`. A `\` which is part of the metadata name has to be escaped: `\\`
 
 ### Folders
 
@@ -684,7 +685,8 @@ Notes with `priority: 1` ... `priority: 4` go first, then the notes with `priori
 - the default value is treated as a raw metadata value, hence the value extractor is applied to it as well. Write it in the same format as the actual metadata values
 - each sorting level has its own default value, e.g. `< a-z by-metadata: priority default(5), < a-z by-metadata: title default(zzz)`
 - `default(...)` can be used without the metadata name, it then applies to the default metadata `sort-index-value`: `< a-z by-metadata: default(5)`
-- `default(...)` is recognized only at the beginning of the text after `by-metadata:` or after a space, e.g. in `by-metadata: mydefault(5)` the `mydefault(5)` is the metadata name
+- `default(...)` is recognized only at the beginning of the text after `by-metadata:` or after a not escaped space, e.g. in `by-metadata: mydefault(5)` and in `by-metadata: my\ default(5)` the `mydefault(5)` and `my default(5)` are the metadata names
+- in the metadata name the `\` is an escape character, the same as in the default value, e.g. a `,` in the name has to be escaped: `< a-z by-metadata: Smith\, John default(x)`
 - the default value can't be empty. The same rules for special characters and spaces apply as for [text values in matchers](#special-characters-and-spaces-in-text-values): `\` is an escape character, `)` and `\` have to be escaped, leading and trailing spaces are significant
 - a `,` in the default value has to be escaped as `\,`, otherwise it separates the sorting levels, e.g. `< a-z by-metadata: author default(Smith\, John)`
 - limitation: the default value can't contain `//` (it starts a comment)

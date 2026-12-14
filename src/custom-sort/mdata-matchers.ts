@@ -105,7 +105,7 @@ const VALUE_MATCHER_WITH_DEFAULT_REGEX = /^\s*valueD\(((?:[^):\\]|\\.)*):(?!\))(
 const VALUE_TRUE_ALPHABETIC_MATCHER_REGEX = /^\s*valueE\(((?:[^)\\]|\\.)*)\)\s*$/  // 001 != 1
 const VALUE_TRUE_ALPHABETIC_MATCHER_WITH_DEFAULT_REGEX = /^\s*valueED\(((?:[^):\\]|\\.)*):(?!\))((?:[^)\\]|\\.)*)\)\s*$/  // 001 != 1
 
-const unescapeTextValue = (s: string|undefined): string|undefined => s?.replace(/\\(.)/g, '$1')
+export const unescapeTextValue = (s: string|undefined): string|undefined => s?.replace(/\\(.)/g, '$1')
 
 // The names of matchers are case-sensitive, the numeric and boolean values are not (1e3 and 1E3, true and True)
 const INT_VALUE_MATCHER_REGEX = /^\s*valueN\(\s*([-+]?\d+(?:[eE][-+]?\d+)?)\s*\)\s*$/

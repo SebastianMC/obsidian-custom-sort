@@ -51,7 +51,12 @@ import {
 	NO_PRIORITY
 } from "./folder-matching-rules"
 import {MDataExtractor, tryParseAsMDataExtractorSpec} from "./mdata-extractors";
-import {MDataMatcher, tryParseAsMDataDefaultValueSpec, tryParseAsMDataMatcherSpec} from "./mdata-matchers";
+import {
+	MDataMatcher,
+	tryParseAsMDataDefaultValueSpec,
+	tryParseAsMDataMatcherSpec,
+	unescapeTextValue
+} from "./mdata-matchers";
 
 interface ProcessingContext {
 	folderPath: string
@@ -161,9 +166,7 @@ const ValueExtractorLexeme: string = 'using-extractor:'
 
 const OrderLevelsSeparator: string = ','
 
-// The default value starts with 'default(' at the beginning of the text or after a whitespace, e.g. 'by-metadata: priority default(5)'
-//    The whitespace (if any) is captured, to be skipped when determining the start index. No lookbehind, for compatibility with older iOS
-const MetadataDefaultValueStartRegex: RegExp = /(^|\s)default\(/
+const MetadataDefaultValueStartLexeme: string = 'default('
 
 enum Attribute {
 	TargetFolder = 1, // Starting from 1 to allow: if (attribute) { ...
@@ -939,6 +942,22 @@ const splitOrderLevels = (s: string): Array<string> => {
 	return levels
 }
 
+// The default value starts with 'default(' at the beginning of the text or after a not escaped whitespace, e.g. 'by-metadata: priority default(5)'
+//    An escaped character is a two-character token, hence e.g. in 'my\ default(x)' the 'default(x)' is part of the metadata name
+//    Returns the index of 'default(' or -1 if not found
+const findMetadataDefaultValueStart = (s: string): number => {
+	let idx: number = 0
+	let afterNotEscapedWhitespace: boolean = true  // the beginning of the text
+	for (const t of s.match(/\\[^]|[^]/g) ?? []) {
+		if (afterNotEscapedWhitespace && s.startsWith(MetadataDefaultValueStartLexeme, idx)) {
+			return idx
+		}
+		afterNotEscapedWhitespace = t.length === 1 && t.trim() === ''
+		idx += t.length
+	}
+	return -1
+}
+
 const ADJACENCY_ERROR: string = "Sorting symbol must not be directly adjacent to a wildcard because of potential performance problem. An additional explicit separator helps in such case."
 
 export class SortingSpecProcessor {
@@ -1616,13 +1635,13 @@ export class SortingSpecProcessor {
 
 				// The metadata name (it can contain spaces) ends where the extractor or the default value starts
 				const extractorIdx: number = orderSpec.indexOf(ValueExtractorLexeme)
-				const defaultValueMatch: RegExpMatchArray|null = orderSpec.match(MetadataDefaultValueStartRegex)
-				const defaultValueIdx: number = defaultValueMatch ? defaultValueMatch.index! + defaultValueMatch[1].length : -1
+				const defaultValueIdx: number = findMetadataDefaultValueStart(orderSpec)
 				const metadataNameEndIdx: number = Math.min(
 					extractorIdx > -1 ? extractorIdx : orderSpec.length,
 					defaultValueIdx > -1 ? defaultValueIdx : orderSpec.length
 				)
-				const metadataNameText: string = orderSpec.substring(0, metadataNameEndIdx).trim()
+				// The \ is an escape character in the metadata name, the same as in values, e.g. 'by-metadata: Smith\, John'
+				const metadataNameText: string = unescapeTextValue(orderSpec.substring(0, metadataNameEndIdx).trim()) ?? ''
 				orderSpec = orderSpec.substring(metadataNameEndIdx).trim()
 
 				if (orderSpec.startsWith(ValueExtractorLexeme)) {
@@ -1834,10 +1853,11 @@ export class SortingSpecProcessor {
 					let metadataMatcher: MDataMatcher|undefined = undefined
 					const metadataNameAndOptionalMatcherSpec = theOnly.substring(MetadataFieldIndicatorLexeme.length).trim() || undefined
 					if (metadataNameAndOptionalMatcherSpec) {
+						// The \ is an escape character in the metadata name, the same as in values, e.g. 'with-metadata: Smith\, John'
 						const valueMatcherLexemeIdx = metadataNameAndOptionalMatcherSpec.indexOf(ValueMatcherLexeme)
 						if (valueMatcherLexemeIdx > -1) {
 							// Only the first occurrence of the lexeme is the separator, the next ones are part of the matcher spec
-							metadataFieldName = metadataNameAndOptionalMatcherSpec.substring(0, valueMatcherLexemeIdx).trim()
+							metadataFieldName = unescapeTextValue(metadataNameAndOptionalMatcherSpec.substring(0, valueMatcherLexemeIdx).trim())
 							const metadataMatcherSpec = metadataNameAndOptionalMatcherSpec.substring(valueMatcherLexemeIdx + ValueMatcherLexeme.length).trim()
 							const hasMetadataMatcher = metadataMatcherSpec ? tryParseAsMDataMatcherSpec(metadataMatcherSpec) : undefined
 							if (hasMetadataMatcher) {
@@ -1847,7 +1867,7 @@ export class SortingSpecProcessor {
 								return null;
 							}
 						} else {
-							metadataFieldName = metadataNameAndOptionalMatcherSpec
+							metadataFieldName = unescapeTextValue(metadataNameAndOptionalMatcherSpec)
 						}
 					}
 					return {

@@ -4045,7 +4045,7 @@ describe('SortingSpecProcessor by-metadata: ... default() with escaped comma', (
 		const spec = result?.sortSpecByPath!['/']
 		expect(spec?.defaultSorting).toEqual({
 			order: CustomSortOrder.byMetadataFieldAlphabetical,
-			byMetadata: 'path\\\\'
+			byMetadata: 'path\\'  // the escaped \ is unescaped in the metadata name
 		})
 		expect(spec?.defaultSecondarySorting).toEqual({
 			order: CustomSortOrder.alphabeticalReverse
@@ -4066,5 +4066,66 @@ describe('SortingSpecProcessor by-metadata: ... default() with escaped comma', (
 		expect(result).toBeNull()
 		expect(errorsLogger).toHaveBeenNthCalledWith(1,
 			`${ERR_PREFIX} 7:InvalidAttributeValue Primary sorting order contains unrecognized text: >>> \\, > a-z <<< ${ERR_SUFFIX_IN_LINE(2)}`)
+	})
+})
+
+describe('SortingSpecProcessor - escaped characters in metadata names', () => {
+	let processor: SortingSpecProcessor;
+	beforeEach(() => {
+		processor = new SortingSpecProcessor(errorsLogger);
+		errorsLogger.mockReset()
+	});
+	const parse = (orderSpecLines: Array<string>) => {
+		return processor.parseSortSpecFromText(['target-folder: /', ...orderSpecLines], 'mock-folder', 'custom-name-note.md')
+	}
+	it.each([
+		['< a-z by-metadata: Smith\\, John', 'Smith, John'],
+		['< a-z by-metadata: C:\\\\notes', 'C:\\notes'],
+		['< a-z by-metadata: a\\)b', 'a)b'],
+		['< a-z by-metadata: a\\bc', 'abc'],                        // escaping of other characters is optional
+		['< a-z by-metadata: my status', 'my status'],             // no escape characters - unchanged
+		['< a-z by-metadata: my\\ default(x)', 'my default(x)'],   // escaped space - the default( is part of the name
+	])('by-metadata: should unescape the metadata name in >%s<', (orderSpecLine: string, expectedName: string) => {
+		const result = parse([orderSpecLine])
+		expect(errorsLogger).not.toHaveBeenCalled()
+		expect(result?.sortSpecByPath!['/'].defaultSorting?.byMetadata).toBe(expectedName)
+	})
+	it('by-metadata: should unescape the metadata name together with the value extractor and the default value', () => {
+		const result = parse(['< a-z by-metadata: Smith\\, John using-extractor: date(dd/mm/yyyy) default(01/01/2000), > a-z by-metadata: a\\\\b default(x\\, y)'])
+		expect(errorsLogger).not.toHaveBeenCalled()
+		const spec = result?.sortSpecByPath!['/']
+		expect(spec?.defaultSorting).toEqual({
+			order: CustomSortOrder.byMetadataFieldAlphabetical,
+			byMetadata: 'Smith, John',
+			metadataValueExtractor: _unitTests.extractorFnForDate_ddmmyyyy,
+			metadataDefaultValue: '01/01/2000'
+		})
+		expect(spec?.defaultSecondarySorting).toEqual({
+			order: CustomSortOrder.byMetadataFieldAlphabeticalReverse,
+			byMetadata: 'a\\b',
+			metadataDefaultValue: 'x, y'
+		})
+	})
+	it.each([
+		['with-metadata: Smith\\, John', 'Smith, John'],
+		['with-metadata: C:\\\\notes', 'C:\\notes'],
+		['with-metadata: a\\bc', 'abc'],
+		['with-metadata: my status', 'my status'],
+		['with-metadata: Smith\\, John matching: value(x)', 'Smith, John'],
+		['with-metadata: C:\\\\notes matching: value(C:\\\\notes)', 'C:\\notes'],
+	])('with-metadata: should unescape the metadata name in >%s<', (groupSpecLine: string, expectedName: string) => {
+		const result = parse([groupSpecLine])
+		expect(errorsLogger).not.toHaveBeenCalled()
+		const group = result?.sortSpecByPath!['/'].groups[0]
+		expect(group?.type).toBe(CustomSortGroupType.HasMetadataField)
+		expect(group?.withMetadataFieldName).toBe(expectedName)
+	})
+	it('with-metadata: the matcher value is unescaped independently of the metadata name', () => {
+		const result = parse(['with-metadata: a\\\\b matching: value(c\\)d)'])
+		expect(errorsLogger).not.toHaveBeenCalled()
+		const group = result?.sortSpecByPath!['/'].groups[0]
+		expect(group?.withMetadataFieldName).toBe('a\\b')
+		expect(group?.withMetadataMatcher!('c)d')).toBe(true)
+		expect(group?.withMetadataMatcher!('c\\)d')).toBe(false)
 	})
 })
