@@ -380,13 +380,15 @@ export const matchGroupRegex = (theRegex: RegExpSpec, nameForMatching: string): 
 	return [false, undefined, undefined]
 }
 
-const mdataValueFromFMCaches = (mdataFieldName: string, mdataExtractor?: MDataExtractor, fc?: FrontMatterCache, fcPrio?: FrontMatterCache): any => {
+const mdataValueFromFMCaches = (mdataFieldName: string, mdataExtractor?: MDataExtractor, fc?: FrontMatterCache, fcPrio?: FrontMatterCache, mdataDefaultValue?: string): any => {
 	let prioValue = undefined
 	if (fcPrio) {
 		prioValue = fcPrio?.[mdataFieldName]
 	}
 
-	const rawMDataValue = prioValue ?? fc?.[mdataFieldName]
+	// The default value is used if the metadata field is missing or has no value (e.g. 'priority:')
+	//    It is treated as a raw metadata value, hence the extractor (if any) is applied to it as well
+	const rawMDataValue = prioValue ?? fc?.[mdataFieldName] ?? mdataDefaultValue
 	return mdataExtractor ? mdataExtractor(rawMDataValue) : rawMDataValue
 }
 
@@ -594,25 +596,29 @@ export const determineSortingGroup = function (entry: TFile | TFolder, spec: Cus
 						group.sorting!.byMetadata || group.withMetadataFieldName || DEFAULT_METADATA_FIELD_FOR_SORTING,
 						group.sorting!.metadataValueExtractor,
 						frontMatterCache,
-						prioFrontMatterCache)
+						prioFrontMatterCache,
+						group.sorting!.metadataDefaultValue)
 				if (isSecondaryOrderByMetadata) metadataValueSecondaryToSortBy =
 					mdataValueFromFMCaches (
 						group.secondarySorting!.byMetadata || group.withMetadataFieldName || DEFAULT_METADATA_FIELD_FOR_SORTING,
 						group.secondarySorting!.metadataValueExtractor,
 						frontMatterCache,
-						prioFrontMatterCache)
+						prioFrontMatterCache,
+						group.secondarySorting!.metadataDefaultValue)
 				if (isDerivedPrimaryByMetadata) metadataValueDerivedPrimaryToSortBy =
 					mdataValueFromFMCaches (
 						spec.defaultSorting!.byMetadata || DEFAULT_METADATA_FIELD_FOR_SORTING,
 						spec.defaultSorting!.metadataValueExtractor,
 						frontMatterCache,
-						prioFrontMatterCache)
+						prioFrontMatterCache,
+						spec.defaultSorting!.metadataDefaultValue)
 				if (isDerivedSecondaryByMetadata) metadataValueDerivedSecondaryToSortBy =
 					mdataValueFromFMCaches (
 						spec.defaultSecondarySorting!.byMetadata || DEFAULT_METADATA_FIELD_FOR_SORTING,
 						spec.defaultSecondarySorting!.metadataValueExtractor,
 						frontMatterCache,
-						prioFrontMatterCache)
+						prioFrontMatterCache,
+						spec.defaultSecondarySorting!.metadataDefaultValue)
 			}
 		}
 	}

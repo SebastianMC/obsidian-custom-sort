@@ -64,6 +64,7 @@ export interface CustomSort {
 	order: CustomSortOrder    // mandatory
 	byMetadata?: string
 	metadataValueExtractor?: MDataExtractor
+	metadataDefaultValue?: string  // used when the metadata field is missing or empty, e.g. 'by-metadata: priority default(5)'
 }
 
 export interface RecognizedSorting {

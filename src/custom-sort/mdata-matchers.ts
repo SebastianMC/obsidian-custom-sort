@@ -387,6 +387,36 @@ function getValueMatchers(vc?: ValueConverters) {
     ]
 }
 
+// Default value for sorting by metadata, e.g. 'by-metadata: priority default(5)'
+//    It is the last element of the 'by-metadata:' spec, after the metadata name and after the value extractor, if present
+//    The text rules are the same as for value*() matchers: the \ is always an escape character,
+//       the ) and \ have to be escaped, spaces are not trimmed and the default value can't be empty
+const MDataDefaultValueLexeme: string = 'default('
+const DEFAULT_VALUE_SPEC_REGEX = /^default\(((?:[^)\\]|\\.)*)\)/
+
+export interface MDataDefaultValueParseResult {
+    defaultValue: string
+    remainder: string  // the text after the default value spec, trimmed
+}
+
+// undefined - the spec doesn't start with a default value
+// null - the spec starts with a malformed default value: not closed or empty
+export const tryParseAsMDataDefaultValueSpec = (s: string): MDataDefaultValueParseResult|undefined|null => {
+    const spec: string = s.trim()
+    if (!spec.startsWith(MDataDefaultValueLexeme)) {
+        return undefined
+    }
+    const match = spec.match(DEFAULT_VALUE_SPEC_REGEX)
+    const defaultValue: string|undefined = unescapeTextValue(match?.[1])
+    if (!match || !defaultValue) {
+        return null
+    }
+    return {
+        defaultValue: defaultValue,
+        remainder: spec.substring(match[0].length).trim()
+    }
+}
+
 export const tryParseAsMDataMatcherSpec = (s: string): MDataMatcherParseResult|undefined => {
     // Simplistic initial implementation of the idea, not closing the way to more complex implementations
     for (const matcherSpec of getValueMatchers()) {

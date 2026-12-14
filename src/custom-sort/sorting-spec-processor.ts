@@ -51,7 +51,7 @@ import {
 	NO_PRIORITY
 } from "./folder-matching-rules"
 import {MDataExtractor, tryParseAsMDataExtractorSpec} from "./mdata-extractors";
-import {MDataMatcher, tryParseAsMDataMatcherSpec} from "./mdata-matchers";
+import {MDataMatcher, tryParseAsMDataDefaultValueSpec, tryParseAsMDataMatcherSpec} from "./mdata-matchers";
 
 interface ProcessingContext {
 	folderPath: string
@@ -159,6 +159,9 @@ const OrderByMetadataLexeme: string = 'by-metadata:'
 const ValueExtractorLexeme: string = 'using-extractor:'
 
 const OrderLevelsSeparator: string = ','
+
+// The default value starts with 'default(' at the beginning of the text or after a whitespace, e.g. 'by-metadata: priority default(5)'
+const MetadataDefaultValueStartRegex: RegExp = /(?:^|(?<=\s))default\(/
 
 enum Attribute {
 	TargetFolder = 1, // Starting from 1 to allow: if (attribute) { ...
@@ -1581,27 +1584,43 @@ export class SortingSpecProcessor {
 
 			let metadataName: string|undefined
 			let metadataExtractor: MDataExtractor|undefined
+			let metadataDefaultValue: string|undefined
 			if (orderSpec.startsWith(OrderByMetadataLexeme)) {
 				applyToMetadata = true
-				const metadataNameAndOptionalExtractorSpec = orderSpec.substring(OrderByMetadataLexeme.length).trim() || undefined
-				if (metadataNameAndOptionalExtractorSpec) {
-					if (metadataNameAndOptionalExtractorSpec.indexOf(ValueExtractorLexeme) > -1) {
-						const metadataSpec = metadataNameAndOptionalExtractorSpec.split(ValueExtractorLexeme)
-						metadataName = metadataSpec.shift()?.trim()
-						const metadataExtractorSpec = metadataSpec?.shift()?.trim()
-						const hasMetadataExtractor = metadataExtractorSpec ? tryParseAsMDataExtractorSpec(metadataExtractorSpec) : undefined
-						if (hasMetadataExtractor) {
-							metadataExtractor = hasMetadataExtractor.m
-						} else {
-							return new AttrError(`${orderNameForErrorMsg} sorting order contains unrecognized value extractor: >>> ${metadataExtractorSpec} <<<`)
-						}
-						orderSpec = '' // all consumed as metadata and extractor
+				// The natural order of elements: by-metadata: <metadata name> using-extractor: <extractor> default(<value>)
+				//    each of them except by-metadata: is optional, the remaining text (if any) is reported as superfluous
+				orderSpec = orderSpec.substring(OrderByMetadataLexeme.length).trim()
+
+				// The metadata name (it can contain spaces) ends where the extractor or the default value starts
+				const extractorIdx: number = orderSpec.indexOf(ValueExtractorLexeme)
+				const defaultValueIdx: number = orderSpec.search(MetadataDefaultValueStartRegex)
+				const metadataNameEndIdx: number = Math.min(
+					extractorIdx > -1 ? extractorIdx : orderSpec.length,
+					defaultValueIdx > -1 ? defaultValueIdx : orderSpec.length
+				)
+				const metadataNameText: string = orderSpec.substring(0, metadataNameEndIdx).trim()
+				orderSpec = orderSpec.substring(metadataNameEndIdx).trim()
+
+				if (orderSpec.startsWith(ValueExtractorLexeme)) {
+					metadataName = metadataNameText  // can be empty, then the default metadata name applies
+					orderSpec = orderSpec.substring(ValueExtractorLexeme.length).trim()
+					const hasMetadataExtractor = orderSpec ? tryParseAsMDataExtractorSpec(orderSpec) : undefined
+					if (hasMetadataExtractor) {
+						metadataExtractor = hasMetadataExtractor.m
+						orderSpec = hasMetadataExtractor.remainder
 					} else {
-						metadataName = metadataNameAndOptionalExtractorSpec
-						orderSpec = '' // all consumed as metadata name
+						return new AttrError(`${orderNameForErrorMsg} sorting order contains unrecognized value extractor: >>> ${orderSpec} <<<`)
 					}
 				} else {
-					orderSpec = '' // no metadata name found
+					metadataName = metadataNameText || undefined
+				}
+
+				const hasDefaultValue = tryParseAsMDataDefaultValueSpec(orderSpec)
+				if (hasDefaultValue === null) {
+					return new AttrError(`${orderNameForErrorMsg} sorting order contains malformed default value: >>> ${orderSpec} <<<`)
+				} else if (hasDefaultValue) {
+					metadataDefaultValue = hasDefaultValue.defaultValue
+					orderSpec = hasDefaultValue.remainder
 				}
 			}
 
@@ -1656,7 +1675,8 @@ export class SortingSpecProcessor {
 			sortOrderSpec[level] = {
 				order: order!,
 				byMetadata: metadataName,
-				metadataValueExtractor: metadataExtractor
+				metadataValueExtractor: metadataExtractor,
+				metadataDefaultValue: metadataDefaultValue
 			}
 		}
 		return sortOrderSpec

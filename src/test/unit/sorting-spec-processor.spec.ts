@@ -3732,3 +3732,139 @@ describe('convertPlainStringWithNumericSortingSymbolToRegex', () => {
 		expect(result3?.regexpSpec.regex).toEqual(/^ \d [0-9] [\p{Lu}\p{Lt}]$/u)
 	})
 })
+
+describe('SortingSpecProcessor by-metadata: ... default()', () => {
+	let processor: SortingSpecProcessor;
+	beforeEach(() => {
+		processor = new SortingSpecProcessor(errorsLogger);
+		errorsLogger.mockReset()
+	});
+	const parsePrimaryAndSecondary = (orderSpecLine: string) => {
+		const inputTxtArr: Array<string> = [
+			'target-folder: /',
+			orderSpecLine
+		]
+		processor = new SortingSpecProcessor(errorsLogger);  // a fresh one, to allow multiple parsing in a test
+		const result = processor.parseSortSpecFromText(inputTxtArr, 'mock-folder', 'custom-name-note.md')
+		const spec = result?.sortSpecByPath!['/']
+		return {primary: spec?.defaultSorting, secondary: spec?.defaultSecondarySorting}
+	}
+	it.each([
+		['< a-z by-metadata: priority default(5)', 'priority', '5'],
+		['< a-z by-metadata: biblio status default(to read)', 'biblio status', 'to read'],
+		['< a-z by-metadata: priority default(  5 )  ', 'priority', '  5 '],
+		['< a-z by-metadata: priority    default(5)', 'priority', '5'],
+		['< a-z by-metadata: default(5)', undefined, '5'],
+		['< a-z by-metadata: priority default(a\\)b\\\\c\\d)', 'priority', 'a)b\\cd'],
+		['< a-z by-metadata: priority default(using-extractor: x)', 'priority', 'using-extractor: x'],
+		['< a-z by-metadata: priority default(default(x\\))', 'priority', 'default(x)'],
+		['< a-z by-metadata: priority default(5) // a comment', 'priority', '5'],
+		['< a-z by-metadata: mydefault(5)', 'mydefault(5)', undefined],
+		['< a-z by-metadata: priority default (5)', 'priority default (5)', undefined],
+		['< a-z by-metadata: priority', 'priority', undefined],
+		['< a-z by-metadata: my default value default(x)', 'my default value', 'x'],
+		['< a-z by-metadata: a\tdefault(x)', 'a', 'x'],
+	])('should parse >%s< as metadata >%s< with default >%s<', (orderSpecLine: string, expectedName: string|undefined, expectedDefault: string|undefined) => {
+		const {primary} = parsePrimaryAndSecondary(orderSpecLine)
+		expect(errorsLogger).not.toHaveBeenCalled()
+		expect(primary?.order).toBe(CustomSortOrder.byMetadataFieldAlphabetical)
+		expect(primary?.byMetadata).toBe(expectedName)
+		expect(primary?.metadataDefaultValue).toBe(expectedDefault)
+	})
+	it('should support default value together with the value extractor', () => {
+		const {primary} = parsePrimaryAndSecondary('> a-z by-metadata: created on using-extractor: date(dd/mm/yyyy) default(01/01/2000)')
+		expect(errorsLogger).not.toHaveBeenCalled()
+		expect(primary).toEqual({
+			order: CustomSortOrder.byMetadataFieldAlphabeticalReverse,
+			byMetadata: 'created on',
+			metadataValueExtractor: _unitTests.extractorFnForDate_ddmmyyyy,
+			metadataDefaultValue: '01/01/2000'
+		})
+	})
+	it('should support default value with the value extractor and no metadata name', () => {
+		const {primary} = parsePrimaryAndSecondary('> a-z by-metadata: using-extractor: date(dd/mm/yyyy) default(01/01/2000)')
+		expect(errorsLogger).not.toHaveBeenCalled()
+		expect(primary?.byMetadata).toBe('')
+		expect(primary?.metadataValueExtractor).toBe(_unitTests.extractorFnForDate_ddmmyyyy)
+		expect(primary?.metadataDefaultValue).toBe('01/01/2000')
+	})
+	it('should support default value at primary and secondary sorting level independently', () => {
+		const {primary, secondary} = parsePrimaryAndSecondary('< a-z by-metadata: priority default(5), > true a-z by-metadata: title')
+		expect(errorsLogger).not.toHaveBeenCalled()
+		expect(primary?.metadataDefaultValue).toBe('5')
+		expect(secondary).toEqual({
+			order: CustomSortOrder.byMetadataFieldTrueAlphabeticalReverse,
+			byMetadata: 'title',
+		})
+		const {primary: primary2, secondary: secondary2} = parsePrimaryAndSecondary('< a-z by-metadata: priority, > true a-z by-metadata: title default(zzz)')
+		expect(errorsLogger).not.toHaveBeenCalled()
+		expect(primary2?.metadataDefaultValue).toBeUndefined()
+		expect(secondary2?.byMetadata).toBe('title')
+		expect(secondary2?.metadataDefaultValue).toBe('zzz')
+	})
+	it('should support default value in the sorting order of a group', () => {
+		const inputTxtArr: Array<string> = [
+			'target-folder: /',
+			'/:files ...',
+			'  > a-z by-metadata: priority default(5)'
+		]
+		const result = processor.parseSortSpecFromText(inputTxtArr, 'mock-folder', 'custom-name-note.md')
+		expect(errorsLogger).not.toHaveBeenCalled()
+		expect(result?.sortSpecByPath!['/'].groups[0].sorting).toEqual({
+			order: CustomSortOrder.byMetadataFieldAlphabeticalReverse,
+			byMetadata: 'priority',
+			metadataDefaultValue: '5'
+		})
+	})
+	const MALFORMED_DEFAULT = 'malformed default value'
+	const UNRECOGNIZED_TEXT = 'unrecognized text'
+	const UNRECOGNIZED_EXTRACTOR = 'unrecognized value extractor'
+	it.each([
+		['< a-z by-metadata: priority default()', 'Primary', MALFORMED_DEFAULT, 'default()'],
+		['< a-z by-metadata: priority default(5', 'Primary', MALFORMED_DEFAULT, 'default(5'],
+		['< a-z by-metadata: priority default(5\\)', 'Primary', MALFORMED_DEFAULT, 'default(5\\)'],
+		['< a-z by-metadata: priority default(5) x', 'Primary', UNRECOGNIZED_TEXT, 'x'],
+		['< a-z by-metadata: priority default(5)), < a-z', 'Primary', UNRECOGNIZED_TEXT, ')'],
+		['< a-z, < a-z by-metadata: default(', 'Secondary', MALFORMED_DEFAULT, 'default('],
+		['< a-z by-metadata: priority default(5) default(6)', 'Primary', UNRECOGNIZED_TEXT, 'default(6)'],
+		// The natural order is enforced: the default value goes after the value extractor
+		['< a-z by-metadata: created default(01/01/2000) using-extractor: date(dd/mm/yyyy)', 'Primary', UNRECOGNIZED_TEXT, 'using-extractor: date(dd/mm/yyyy)'],
+		// Text after the value extractor is not ignored
+		['< a-z by-metadata: created using-extractor: date(dd/mm/yyyy) xyz', 'Primary', UNRECOGNIZED_TEXT, 'xyz'],
+		['< a-z by-metadata: created using-extractor: date(dd/mm/yyyy) xyz default(5)', 'Primary', UNRECOGNIZED_TEXT, 'xyz default(5)'],
+		['< a-z by-metadata: created using-extractor: date(dd/mm/yyyy) default(5', 'Primary', MALFORMED_DEFAULT, 'default(5'],
+		['< a-z by-metadata: created using-extractor: default(5)', 'Primary', UNRECOGNIZED_EXTRACTOR, 'default(5)'],
+		['< a-z by-metadata: created using-extractor:', 'Primary', UNRECOGNIZED_EXTRACTOR, ''],
+	])('should reject >%s<', (orderSpecLine: string, level: string, problem: string, reportedSpec: string) => {
+		const inputTxtArr: Array<string> = [
+			'target-folder: /',
+			orderSpecLine
+		]
+		const result = processor.parseSortSpecFromText(inputTxtArr, 'mock-folder', 'custom-name-note.md')
+		expect(result).toBeNull()
+		expect(errorsLogger).toHaveBeenCalledTimes(2)
+		expect(errorsLogger).toHaveBeenNthCalledWith(1,
+			`${ERR_PREFIX} 7:InvalidAttributeValue ${level} sorting order contains ${problem}: >>> ${reportedSpec} <<< ${ERR_SUFFIX_IN_LINE(2)}`)
+		expect(errorsLogger).toHaveBeenNthCalledWith(2, ERR_LINE_TXT(orderSpecLine))
+	})
+	it('should reject default value applied to a not-by-metadata sorting order', () => {
+		const inputTxtArr: Array<string> = [
+			'target-folder: /',
+			'< a-z default(5)'
+		]
+		const result = processor.parseSortSpecFromText(inputTxtArr, 'mock-folder', 'custom-name-note.md')
+		expect(result).toBeNull()
+		expect(errorsLogger).toHaveBeenNthCalledWith(1,
+			`${ERR_PREFIX} 7:InvalidAttributeValue Primary sorting order contains unrecognized text: >>> default(5) <<< ${ERR_SUFFIX_IN_LINE(2)}`)
+	})
+	it('should reject default value with an order not supported by by-metadata:', () => {
+		const inputTxtArr: Array<string> = [
+			'target-folder: /',
+			'< modified by-metadata: priority default(5)'
+		]
+		const result = processor.parseSortSpecFromText(inputTxtArr, 'mock-folder', 'custom-name-note.md')
+		expect(result).toBeNull()
+		expect(errorsLogger).toHaveBeenNthCalledWith(1,
+			`${ERR_PREFIX} 7:InvalidAttributeValue Sorting by metadata requires one of alphabetical orders ${ERR_SUFFIX_IN_LINE(2)}`)
+	})
+})

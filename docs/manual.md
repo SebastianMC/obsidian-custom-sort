@@ -31,6 +31,7 @@ Some sections added ad-hoc, to be integrated later
     - [Missing and empty values, defaults](#missing-and-empty-values-defaults)
     - [Special characters and spaces in text values](#special-characters-and-spaces-in-text-values)
     - [Folders](#folders)
+  - [Default values for sorting by metadata](#default-values-for-sorting-by-metadata)
 
 # Hints, tips & tricks
 
@@ -660,5 +661,36 @@ If the index-based folder notes are configured in the plugin settings, the metad
 >
 > As for other metadata-based grouping and sorting, the order is not refreshed automatically after the metadata is changed.
 > Click the ribbon icon of the plugin, issue the command `sort on`, or reopen the vault to refresh it.
+
+[🔼 Back To Top](#table-of-contents)
+
+## Default values for sorting by metadata
+
+By default, items without the metadata used for sorting go after the items with the metadata (or before them, for the reverse order).
+With `default(...)` at the end of the `by-metadata:` order specification, such items are sorted as if they had the specified value:
+
+```yaml
+---
+sorting-spec: |
+  order-asc: by-metadata: priority default(5)
+---
+```
+
+Notes with `priority: 1` ... `priority: 4` go first, then the notes with `priority: 5` together with the notes without `priority`, then the notes with higher priorities.
+
+- the default value is used if the metadata is missing or has no value (e.g. `priority:`). An empty text `""` is a value, the default is not used for it
+- the elements of the order specification go in this order: `by-metadata:`, the metadata name, `using-extractor:` with the extractor, `default(...)`. Any text after `default(...)` is reported as an error:
+  `> a-z by-metadata: created using-extractor: date(dd/mm/yyyy) default(01/01/2000)`
+- the default value is treated as a raw metadata value, hence the value extractor is applied to it as well. Write it in the same format as the actual metadata values
+- each sorting level has its own default value, e.g. `< a-z by-metadata: priority default(5), < a-z by-metadata: title default(zzz)`
+- `default(...)` can be used without the metadata name, it then applies to the default metadata `sort-index-value`: `< a-z by-metadata: default(5)`
+- `default(...)` is recognized only at the beginning of the text after `by-metadata:` or after a space, e.g. in `by-metadata: mydefault(5)` the `mydefault(5)` is the metadata name
+- the default value can't be empty. The same rules for special characters and spaces apply as for [text values in matchers](#special-characters-and-spaces-in-text-values): `\` is an escape character, `)` and `\` have to be escaped, leading and trailing spaces are significant
+- limitations: the default value can't contain `,` (it separates the sorting levels, also when escaped) nor `//` (it starts a comment)
+- the default value is applied to all items of the group sorted by the metadata: notes, folders without folder notes and non-markdown files like images or canvases
+
+> NOTE
+>
+> The default value is compared in the same way as the actual metadata values: with `a-z` numbers inside of values are compared numerically (`5` before `10`), with `true a-z` the values are compared as text (`10` before `5`)
 
 [🔼 Back To Top](#table-of-contents)

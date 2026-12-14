@@ -26,6 +26,7 @@ import {
 	_unitTests
 } from '../../custom-sort/custom-sort'
 import {
+	CustomSort,
 	CustomSortGroupType,
 	CustomSortOrder,
 	CustomSortSpec,
@@ -54,6 +55,9 @@ import {
 	mockTFolder,
 	mockTFolderWithChildren
 } from "../mocks";
+import {
+	_unitTests as extractorsUnitTests
+} from "../../custom-sort/mdata-extractors";
 
 const MockedLoc: Pos = {
 	start: {col:0,offset:0,line:0},
@@ -2412,6 +2416,102 @@ describe('determineSortingGroup', () => {
 				metadataFieldValueForDerived: 'filemdata 3',
 				metadataFieldValueForDerivedSecondary: 'filemdata 4',
 			} as FolderItemForSorting);
+		})
+	})
+
+	describe('when sort by metadata with default value is involved', () => {
+		const FILE_PATH = 'Some parent folder/References.md'
+		const ctxWithFrontmatter = (frontmatter: {[key: string]: any}|undefined): ProcessingContext => ({
+			_mCache: {
+				getCache: function (path: string): CachedMetadata | undefined {
+					return path === FILE_PATH && frontmatter ? { frontmatter: {...frontmatter, position: MockedLoc} } : undefined
+				}
+			} as MetadataCache
+		} as ProcessingContext)
+		const specWithDefaults = (sorting: Partial<CustomSort>): CustomSortSpec => ({
+			targetFoldersPaths: ['/'],
+			groups: [{
+				type: CustomSortGroupType.ExactPrefix,
+				exactPrefix: 'Ref',
+				sorting: {order: CustomSortOrder.byMetadataFieldAlphabetical, byMetadata: 'priority', metadataDefaultValue: '5', ...sorting},
+				secondarySorting: {order: CustomSortOrder.byMetadataFieldAlphabetical, byMetadata: 'mdata-2', metadataDefaultValue: 'def 2'},
+			}],
+			defaultSorting: {order: CustomSortOrder.byMetadataFieldTrueAlphabetical, byMetadata: 'mdata-3', metadataDefaultValue: 'def 3'},
+			defaultSecondarySorting: {order: CustomSortOrder.byMetadataFieldTrueAlphabeticalReverse, byMetadata: 'mdata-4', metadataDefaultValue: 'def 4'},
+		})
+		it.each([
+			['no frontmatter at all', undefined, '5'],
+			['metadata field missing', {other: 'x'}, '5'],
+			['metadata field without value', {priority: null}, '5'],
+			['metadata field with value', {priority: '1'}, '1'],
+			['metadata field with numeric value', {priority: 0}, 0],
+			['metadata field with false value', {priority: false}, false],
+			['metadata field with empty string value', {priority: ''}, ''],
+		])('should use the default value correctly when %s', (_: string, frontmatter: {[key: string]: any}|undefined, expected: any) => {
+			const file: TFile = mockTFile('References', 'md', 111, MOCK_TIMESTAMP + 222, MOCK_TIMESTAMP + 333);
+			const result = determineSortingGroup(file, specWithDefaults({}), ctxWithFrontmatter(frontmatter))
+			expect(result.metadataFieldValue).toStrictEqual(expected)
+		})
+		it('should apply the default value at every level independently', () => {
+			const file: TFile = mockTFile('References', 'md', 111, MOCK_TIMESTAMP + 222, MOCK_TIMESTAMP + 333);
+			const result = determineSortingGroup(file, specWithDefaults({}), ctxWithFrontmatter({'mdata-3': 'value 3'}))
+			expect(result).toEqual({
+				groupIdx: 0,
+				isFolder: false,
+				sortString: "References",
+				sortStringWithExt: "References.md",
+				ctime: MOCK_TIMESTAMP + 222,
+				mtime: MOCK_TIMESTAMP + 333,
+				path: FILE_PATH,
+				metadataFieldValue: '5',
+				metadataFieldValueSecondary: 'def 2',
+				metadataFieldValueForDerived: 'value 3',
+				metadataFieldValueForDerivedSecondary: 'def 4',
+			} as FolderItemForSorting);
+		})
+		it('should apply the value extractor to the default value', () => {
+			const file: TFile = mockTFile('References', 'md', 111, MOCK_TIMESTAMP + 222, MOCK_TIMESTAMP + 333);
+			const sortSpec = specWithDefaults({
+				byMetadata: 'created',
+				metadataValueExtractor: extractorsUnitTests.extractorFnForDate_ddmmyyyy,
+				metadataDefaultValue: '01/02/2000'
+			})
+			expect(extractorsUnitTests.extractorFnForDate_ddmmyyyy('01/02/2000')).toBeDefined()
+			expect(determineSortingGroup(file, sortSpec, ctxWithFrontmatter({})).metadataFieldValue)
+				.toBe(extractorsUnitTests.extractorFnForDate_ddmmyyyy('01/02/2000'))
+			expect(determineSortingGroup(file, sortSpec, ctxWithFrontmatter({created: '03/04/2001'})).metadataFieldValue)
+				.toBe(extractorsUnitTests.extractorFnForDate_ddmmyyyy('03/04/2001'))
+		})
+		it('should prefer the value from the index note of a folder over the default value', () => {
+			const folder: TFolder = mockTFolder('References');
+			const ctx: ProcessingContext = {
+				_mCache: {
+					getCache: function (path: string): CachedMetadata | undefined {
+						return path === 'References/index.md' ? {frontmatter: {priority: '2', position: MockedLoc}} : undefined
+					}
+				} as MetadataCache,
+				plugin: { indexNoteBasename: () => 'index' } as any
+			} as ProcessingContext
+			expect(determineSortingGroup(folder, specWithDefaults({}), ctx).metadataFieldValue).toBe('2')
+			const ctxNoIndexValue: ProcessingContext = {...ctx, plugin: { indexNoteBasename: () => 'other-index' } as any} as ProcessingContext
+			expect(determineSortingGroup(folder, specWithDefaults({}), ctxNoIndexValue).metadataFieldValue).toBe('5')
+		})
+		it('should sort items without metadata at the position of the default value', () => {
+			const fm: {[path: string]: {[key: string]: any}} = {
+				'Some parent folder/Ref1.md': {priority: '3'},
+				'Some parent folder/Ref2.md': {priority: '7'},
+				'Some parent folder/Ref3.md': {},
+			}
+			const ctxMulti: ProcessingContext = {
+				_mCache: {
+					getCache: (path: string): CachedMetadata | undefined => fm[path] ? {frontmatter: {...fm[path], position: MockedLoc}} : undefined
+				} as MetadataCache
+			} as ProcessingContext
+			const items = ['Ref1', 'Ref2', 'Ref3'].map((name) => determineSortingGroup(mockTFile(name, 'md', 111, MOCK_TIMESTAMP, MOCK_TIMESTAMP), specWithDefaults({}), ctxMulti))
+			const sorterFn = sorterByMetadataField(false, false)
+			expect([...items].sort(sorterFn).map((it) => it.sortString)).toEqual(['Ref1', 'Ref3', 'Ref2'])
+			const reverseSorterFn = sorterByMetadataField(true, false)
+			expect([...items].sort(reverseSorterFn).map((it) => it.sortString)).toEqual(['Ref2', 'Ref3', 'Ref1'])
 		})
 	})
 
