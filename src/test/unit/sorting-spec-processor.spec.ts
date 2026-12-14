@@ -3060,7 +3060,7 @@ describe('SortingSpecProcessor error detection and reporting', () => {
 		expect(result).toBeNull()
 		expect(errorsLogger).toHaveBeenCalledTimes(2)
 		expect(errorsLogger).toHaveBeenNthCalledWith(1,
-			`${ERR_PREFIX} 7:InvalidAttributeValue Sorting by metadata requires one of alphabetical orders ${ERR_SUFFIX_IN_LINE(2)}`)
+			`${ERR_PREFIX} 7:InvalidAttributeValue Sorting by metadata requires one of alphabetical or unicode orders ${ERR_SUFFIX_IN_LINE(2)}`)
 		expect(errorsLogger).toHaveBeenNthCalledWith(2, ERR_LINE_TXT('< modified by-metadata:'))
 	})
 	it('should recognize unsupported order for by-metadata: (ui selected order)', () => {
@@ -3071,7 +3071,7 @@ describe('SortingSpecProcessor error detection and reporting', () => {
 		expect(result).toBeNull()
 		expect(errorsLogger).toHaveBeenCalledTimes(2)
 		expect(errorsLogger).toHaveBeenNthCalledWith(1,
-			`${ERR_PREFIX} 7:InvalidAttributeValue Sorting by metadata requires one of alphabetical orders ${ERR_SUFFIX_IN_LINE(2)}`)
+			`${ERR_PREFIX} 7:InvalidAttributeValue Sorting by metadata requires one of alphabetical or unicode orders ${ERR_SUFFIX_IN_LINE(2)}`)
 		expect(errorsLogger).toHaveBeenNthCalledWith(2, ERR_LINE_TXT('< ui selected by-metadata:'))
 	})
 	it('should reject superfluous unrecognized text case A', () => {
@@ -3865,6 +3865,73 @@ describe('SortingSpecProcessor by-metadata: ... default()', () => {
 		const result = processor.parseSortSpecFromText(inputTxtArr, 'mock-folder', 'custom-name-note.md')
 		expect(result).toBeNull()
 		expect(errorsLogger).toHaveBeenNthCalledWith(1,
-			`${ERR_PREFIX} 7:InvalidAttributeValue Sorting by metadata requires one of alphabetical orders ${ERR_SUFFIX_IN_LINE(2)}`)
+			`${ERR_PREFIX} 7:InvalidAttributeValue Sorting by metadata requires one of alphabetical or unicode orders ${ERR_SUFFIX_IN_LINE(2)}`)
+	})
+})
+
+describe('SortingSpecProcessor by-metadata: with unicode orders', () => {
+	let processor: SortingSpecProcessor;
+	beforeEach(() => {
+		processor = new SortingSpecProcessor(errorsLogger);
+		errorsLogger.mockReset()
+	});
+	it.each([
+		['< vsc-unicode by-metadata: status', CustomSortOrder.byMetadataFieldVscUnicode],
+		['> vsc-unicode by-metadata: status', CustomSortOrder.byMetadataFieldVscUnicodeReverse],
+		['< unicode-charcode by-metadata: status', CustomSortOrder.byMetadataFieldVscUnicode],
+		['> unicode-charcode by-metadata: status', CustomSortOrder.byMetadataFieldVscUnicodeReverse],
+		['order-asc: vsc-unicode by-metadata: status', CustomSortOrder.byMetadataFieldVscUnicode],
+		['order-desc: unicode-charcode by-metadata: status', CustomSortOrder.byMetadataFieldVscUnicodeReverse],
+		['< vsc-unicode-natural by-metadata: status', CustomSortOrder.byMetadataFieldVscUnicodeNatural],
+		['> vsc-unicode-natural by-metadata: status', CustomSortOrder.byMetadataFieldVscUnicodeNaturalReverse],
+		['< unicode-charcode-natural by-metadata: status', CustomSortOrder.byMetadataFieldVscUnicodeNatural],
+		['> unicode-charcode-natural by-metadata: status', CustomSortOrder.byMetadataFieldVscUnicodeNaturalReverse],
+	])('should recognize >%s<', (orderSpecLine: string, expectedOrder: CustomSortOrder) => {
+		const inputTxtArr: Array<string> = [
+			'target-folder: /',
+			orderSpecLine
+		]
+		const result = processor.parseSortSpecFromText(inputTxtArr, 'mock-folder', 'custom-name-note.md')
+		expect(errorsLogger).not.toHaveBeenCalled()
+		expect(result?.sortSpecByPath!['/'].defaultSorting).toEqual({
+			order: expectedOrder,
+			byMetadata: 'status'
+		})
+	})
+	it('should support the unicode orders at both levels of a group, with the default value and the value extractor', () => {
+		const inputTxtArr: Array<string> = [
+			'target-folder: /',
+			'/:files ...',
+			'  < vsc-unicode by-metadata: status default(new), > vsc-unicode-natural by-metadata: created using-extractor: date(dd/mm/yyyy) default(01/01/2000)'
+		]
+		const result = processor.parseSortSpecFromText(inputTxtArr, 'mock-folder', 'custom-name-note.md')
+		expect(errorsLogger).not.toHaveBeenCalled()
+		const group = result?.sortSpecByPath!['/'].groups[0]
+		expect(group?.sorting).toEqual({
+			order: CustomSortOrder.byMetadataFieldVscUnicode,
+			byMetadata: 'status',
+			metadataDefaultValue: 'new'
+		})
+		expect(group?.secondarySorting).toEqual({
+			order: CustomSortOrder.byMetadataFieldVscUnicodeNaturalReverse,
+			byMetadata: 'created',
+			metadataValueExtractor: _unitTests.extractorFnForDate_ddmmyyyy,
+			metadataDefaultValue: '01/01/2000'
+		})
+	})
+	it.each([
+		'< modified by-metadata: status',
+		'< files-first by-metadata: status',
+		'< by-bookmarks-order by-metadata: status',
+		'< standard by-metadata: status',
+	])('should still reject not supported order in >%s<', (orderSpecLine: string) => {
+		const inputTxtArr: Array<string> = [
+			'target-folder: /',
+			orderSpecLine
+		]
+		const result = processor.parseSortSpecFromText(inputTxtArr, 'mock-folder', 'custom-name-note.md')
+		expect(result).toBeNull()
+		expect(errorsLogger).toHaveBeenNthCalledWith(1,
+			`${ERR_PREFIX} 7:InvalidAttributeValue Sorting by metadata requires one of alphabetical or unicode orders ${ERR_SUFFIX_IN_LINE(2)}`)
 	})
 })

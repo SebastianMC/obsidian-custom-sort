@@ -7,6 +7,7 @@ import {
 	Vault
 } from 'obsidian';
 import {
+	CollatorCompare,
 	DEFAULT_FOLDER_CTIME,
 	DEFAULT_FOLDER_MTIME,
 	determineFolderDatesIfNeeded,
@@ -20,7 +21,8 @@ import {
 	sorterByFolderCDate,
 	sorterByFolderMDate,
 	sorterByMetadataField,
-	SorterFn
+	SorterFn,
+	SortingLevelId
 } from '../../custom-sort/custom-sort';
 import {
 	_unitTests
@@ -2508,9 +2510,9 @@ describe('determineSortingGroup', () => {
 				} as MetadataCache
 			} as ProcessingContext
 			const items = ['Ref1', 'Ref2', 'Ref3'].map((name) => determineSortingGroup(mockTFile(name, 'md', 111, MOCK_TIMESTAMP, MOCK_TIMESTAMP), specWithDefaults({}), ctxMulti))
-			const sorterFn = sorterByMetadataField(false, false)
+			const sorterFn = sorterByMetadataField(false, undefined, CollatorCompare)
 			expect([...items].sort(sorterFn).map((it) => it.sortString)).toEqual(['Ref1', 'Ref3', 'Ref2'])
-			const reverseSorterFn = sorterByMetadataField(true, false)
+			const reverseSorterFn = sorterByMetadataField(true, undefined, CollatorCompare)
 			expect([...items].sort(reverseSorterFn).map((it) => it.sortString)).toEqual(['Ref2', 'Ref3', 'Ref1'])
 		})
 	})
@@ -2942,7 +2944,7 @@ describe('sorterByMetadataField - string metadata', () => {
 
 	])('straight order %s, comparing %s and %s should return %s for sortStrings %s and %s',
 		(straight: boolean, metadataA: string|undefined, metadataB: string|undefined, order: number, sortStringA: string, sortStringB) => {
-		const sorterFn = sorterByMetadataField(!straight, false)
+		const sorterFn = sorterByMetadataField(!straight, undefined, CollatorCompare)
 		const itemA: Partial<FolderItemForSorting> = {metadataFieldValue: metadataA, sortString: sortStringA}
 		const itemB: Partial<FolderItemForSorting> = {metadataFieldValue: metadataB, sortString: sortStringB}
 		const result = sorterFn(itemA as FolderItemForSorting, itemB as FolderItemForSorting)
@@ -2987,7 +2989,7 @@ describe('sorterByMetadataField - boolean metadata', () => {
 
 	])('straight order %s, comparing %s and %s should return %s for sortStrings %s and %s',
 		(straight: boolean, metadataA: boolean|string|undefined, metadataB: boolean|string|undefined, order: number, sortStringA: string, sortStringB) => {
-			const sorterFn = sorterByMetadataField(!straight, false)
+			const sorterFn = sorterByMetadataField(!straight, undefined, CollatorCompare)
 			const itemA: Partial<FolderItemForSorting> = {metadataFieldValue: metadataA as any, sortString: sortStringA}
 			const itemB: Partial<FolderItemForSorting> = {metadataFieldValue: metadataB as any, sortString: sortStringB}
 			const result = sorterFn(itemA as FolderItemForSorting, itemB as FolderItemForSorting)
@@ -3022,7 +3024,7 @@ describe('sorterByBookmarkOrder', () => {
 
 	])('straight order %s, comparing %s and %s should return %s for sortStrings %s and %s',
 		(straight: boolean, bookmarkA: number|undefined, bookmarkB: number|undefined, order: number, sortStringA: string, sortStringB) => {
-			const sorterFn = sorterByBookmarkOrder(!straight, false)
+			const sorterFn = sorterByBookmarkOrder(!straight)
 			const itemA: Partial<FolderItemForSorting> = {bookmarkedIdx: bookmarkA, sortString: sortStringA}
 			const itemB: Partial<FolderItemForSorting> = {bookmarkedIdx: bookmarkB, sortString: sortStringB}
 			const result = sorterFn(itemA as FolderItemForSorting, itemB as FolderItemForSorting)
@@ -3132,4 +3134,83 @@ describe('fileGoesFirstWhenSameBasenameAsFolder', () => {
 			expect(resultFilePreferred).toBe(filePreferredOder)
 			expect(resultFolderPreferred).toBe(folderPreferredOrder)
 		})
+})
+
+describe('sorting by metadata with unicode orders', () => {
+	// The same metadata value at every sorting level, to verify each level reads its own value
+	const item = (v: any): FolderItemForSorting => ({
+		sortString: `item ${v}`,
+		metadataFieldValue: v,
+		metadataFieldValueSecondary: v,
+		metadataFieldValueForDerived: v,
+		metadataFieldValueForDerivedSecondary: v
+	} as FolderItemForSorting)
+	const LEVELS = [SortingLevelId.forPrimary, SortingLevelId.forSecondary, SortingLevelId.forDerivedPrimary, SortingLevelId.forDerivedSecondary]
+	const sortedValues = (values: Array<any>, order: CustomSortOrder, level: SortingLevelId): Array<any> =>
+		values.map(item).sort(getSorterFnFor(order, undefined, level)).map((it) => it.metadataFieldValue)
+
+	describe.each(LEVELS)('at sorting level %s', (level: SortingLevelId) => {
+		it('vsc-unicode - code point order of the text representation, items without the metadata last', () => {
+			const values = ['b', undefined, 'Part 2', 'B', 9, 'a', '_x', 'Part 10', 'A', 10, true]
+			expect(sortedValues(values, CustomSortOrder.byMetadataFieldVscUnicode, level))
+				.toEqual([10, 9, 'A', 'B', 'Part 10', 'Part 2', '_x', 'a', 'b', true, undefined])
+		})
+		it('vsc-unicode reverse - items without the metadata last', () => {
+			const values = ['b', undefined, 'Part 2', 'B', 9, 'a', '_x', 'Part 10', 'A', 10, true]
+			expect(sortedValues(values, CustomSortOrder.byMetadataFieldVscUnicodeReverse, level))
+				.toEqual([true, 'b', 'a', '_x', 'Part 2', 'Part 10', 'B', 'A', 9, 10, undefined])
+		})
+		it('vsc-unicode-natural - digit runs compared numerically, case insensitive, items without the metadata last', () => {
+			const values = ['b', undefined, 'Part 10', 'A', 10, 'Part 2', 9, 'c']
+			expect(sortedValues(values, CustomSortOrder.byMetadataFieldVscUnicodeNatural, level))
+				.toEqual([9, 10, 'A', 'b', 'c', 'Part 2', 'Part 10', undefined])
+		})
+		it('vsc-unicode-natural reverse - items without the metadata last', () => {
+			const values = ['b', undefined, 'Part 10', 'A', 10, 'Part 2', 9, 'c']
+			expect(sortedValues(values, CustomSortOrder.byMetadataFieldVscUnicodeNaturalReverse, level))
+				.toEqual(['Part 10', 'Part 2', 'c', 'b', 'A', 10, 9, undefined])
+		})
+	})
+
+	it('the unicode orders differ from a-z for the same values', () => {
+		const values = ['b', 'B', 'a', 'Part 10', 'Part 2']
+		expect(sortedValues(['b', 'C', 'a'], CustomSortOrder.byMetadataFieldAlphabetical, SortingLevelId.forPrimary)).toEqual(['a', 'b', 'C'])
+		expect(sortedValues(['b', 'C', 'a'], CustomSortOrder.byMetadataFieldVscUnicode, SortingLevelId.forPrimary)).toEqual(['C', 'a', 'b'])
+		expect(sortedValues(values, CustomSortOrder.byMetadataFieldVscUnicode, SortingLevelId.forPrimary)).toEqual(['B', 'Part 10', 'Part 2', 'a', 'b'])
+	})
+
+	it('should read the metadata (with the default value) for the unicode orders', () => {
+		const file: TFile = mockTFile('References', 'md', 111, MOCK_TIMESTAMP + 222, MOCK_TIMESTAMP + 333);
+		const sortSpec: CustomSortSpec = {
+			targetFoldersPaths: ['/'],
+			groups: [{
+				type: CustomSortGroupType.ExactPrefix,
+				exactPrefix: 'Ref',
+				sorting: {order: CustomSortOrder.byMetadataFieldVscUnicode, byMetadata: 'mdata-1'},
+				secondarySorting: {order: CustomSortOrder.byMetadataFieldVscUnicodeReverse, byMetadata: 'mdata-2', metadataDefaultValue: 'def 2'},
+			}],
+			defaultSorting: {order: CustomSortOrder.byMetadataFieldVscUnicodeNatural, byMetadata: 'mdata-3'},
+			defaultSecondarySorting: {order: CustomSortOrder.byMetadataFieldVscUnicodeNaturalReverse, byMetadata: 'mdata-4', metadataDefaultValue: 'def 4'},
+		}
+		const ctx: Partial<ProcessingContext> = {
+			_mCache: {
+				getCache: function (path: string): CachedMetadata | undefined {
+					return {
+						'Some parent folder/References.md': {
+							frontmatter: {
+								'mdata-1': 'value 1',
+								'mdata-3': 'value 3',
+								position: MockedLoc
+							}
+						}
+					}[path]
+				}
+			} as MetadataCache
+		}
+		const result = determineSortingGroup(file, sortSpec, ctx as ProcessingContext)
+		expect(result.metadataFieldValue).toBe('value 1')
+		expect(result.metadataFieldValueSecondary).toBe('def 2')
+		expect(result.metadataFieldValueForDerived).toBe('value 3')
+		expect(result.metadataFieldValueForDerivedSecondary).toBe('def 4')
+	})
 })

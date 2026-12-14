@@ -255,7 +255,12 @@ const OrdersSupportedByMetadata: { [key in CustomSortOrder]?: CustomSortOrder} =
 	[CustomSortOrder.alphabeticalWithFileExt]: CustomSortOrder.byMetadataFieldAlphabetical,
 	[CustomSortOrder.alphabeticalReverseWithFileExt]: CustomSortOrder.byMetadataFieldAlphabeticalReverse,
 	[CustomSortOrder.trueAlphabeticalWithFileExt]: CustomSortOrder.byMetadataFieldTrueAlphabetical,
-	[CustomSortOrder.trueAlphabeticalReverseWithFileExt]: CustomSortOrder.byMetadataFieldTrueAlphabeticalReverse
+	[CustomSortOrder.trueAlphabeticalReverseWithFileExt]: CustomSortOrder.byMetadataFieldTrueAlphabeticalReverse,
+	[CustomSortOrder.vscUnicode]: CustomSortOrder.byMetadataFieldVscUnicode,
+	[CustomSortOrder.vscUnicodeReverse]: CustomSortOrder.byMetadataFieldVscUnicodeReverse,
+	[CustomSortOrder.vscUnicodeNatural]: CustomSortOrder.byMetadataFieldVscUnicodeNatural,
+	[CustomSortOrder.vscUnicodeNaturalReverse]: CustomSortOrder.byMetadataFieldVscUnicodeNaturalReverse,
+	//[CustomSortOrder.excel]: to be added when the 'excel' order is implemented
 }
 
 const CURRENT_FOLDER_SYMBOL: string = '.'
@@ -1665,7 +1670,7 @@ export class SortingSpecProcessor {
 						order = OrdersSupportedByMetadata[order]
 					}
 					if (!order) {
-						return new AttrError(`Sorting by metadata requires one of alphabetical orders`)
+						return new AttrError(`Sorting by metadata requires one of alphabetical or unicode orders`)
 					}
 				}
 			} else {

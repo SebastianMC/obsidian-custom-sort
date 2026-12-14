@@ -49,6 +49,12 @@ export enum CustomSortOrder {
 	vscUnicodeReverse,         // ... see compareFilesUnicode function https://github.com/microsoft/vscode/blob/a19b2d5fb0202e00fb930dc850d2695ec512e495/src/vs/base/common/comparers.ts#L80
 	vscUnicodeNatural, // vsc-unicode but digit runs compared numerically (Part 2 < Part 10), non-digits by UTF-16 codepoint (ASCII < CJK)
 	vscUnicodeNaturalReverse,
+	byMetadataFieldVscUnicode,
+	byMetadataFieldVscUnicodeReverse,
+	byMetadataFieldVscUnicodeNatural,
+	byMetadataFieldVscUnicodeNaturalReverse,
+	//excel,
+	//base26 = excel,  // Same as excel
 	default = alphabeticalWithFilesPreferred
 }
 
