@@ -265,6 +265,12 @@ of that part (by number, by date), when the order of the group is alphabetical (
 | `\[mm-dd-yyyy]` | a date | `03-15-2024 Meeting` |
 | `\[dd-Mmm-yyyy]` | a date with an English month abbreviation | `15-Mar-2024 Meeting` |
 | `\[Mmm-dd-yyyy]` | a date with an English month abbreviation | `Mar-15-2024 Meeting` |
+| `\[dd.mm.yyyy]` | a date with `.` as the separator | `15.03.2024 Meeting` |
+| `\[yyyy_mm_dd]` | a date with `_` as the separator | `2024_03_15 Meeting` |
+| `\[Mmm dd yyyy]` | a date with a space as the separator | `Mar 15 2024 Meeting` |
+| `\[dd.mm.yy]` | a date with a two-digits year | `15.03.24 Meeting` |
+| `\[yymmdd]` | a date without a separator | `240315 Meeting` |
+| `\[yyyymmdd]` | a date without a separator | `20240315 Meeting` |
 | `\[yyyy-Www]` | a week of year, U.S. week numbering | `2024-W11` |
 | `\[yyyy-WwwISO]` | a week of year, ISO-8601 week numbering | `2024-W11` |
 | `\[yyyy-Www (mm-dd)]` | a week of year with the date of a day in it | `2024-W11 (03-15)` |
@@ -276,6 +282,13 @@ Rules:
 - A sorting symbol can be at the beginning, in the middle (with `...` on one side) or at the end of the line:
   `\d+ ...`, `Chapter \d+ ...`, `... part \d+`, `Week \[yyyy-Www]`.
 - ISO dates (`2024-03-15`) also sort correctly as plain text: `> a-z` on names starting with them gives the newest first.
+- Date formats in general: the year `yyyy` or `yy`, the month `mm` or `Mmm` (English abbreviation, any letter case), the day `dd`.
+  The year goes first or last. The same separator between all components: `-`, `.`, `_`, `/` or a space; or no separator at all,
+  then each component has a fixed width (`yyyy` 4 digits, the others 2). Mixed separators (`\[dd.mm-yyyy]`) are not a sorting symbol.
+- A two-digits year `yy` is `20yy` for `00`-`69` and `19yy` for `70`-`99`.
+- The `/` can't be in file and folder names: don't use it in date sorting symbols, only in the `date(...)` extractor.
+- Dates in different formats are converted to one common form, so they sort correctly together, also across groups.
+- The week formats (`\[yyyy-Www]`, `\[yyyy-WwwISO]`, `\[yyyy-Www (mm-dd)]`) exist only with the `-` separator.
 
 ### Inline wildcards (match only, no sorting by them)
 
@@ -526,9 +539,15 @@ The full form, with the elements in this exact order (all except `by-metadata:` 
 
 ### Extractors
 
-`using-extractor:` takes a date out of the metadata value and converts it to a sortable form. Available:
+`using-extractor:` takes a date out of the metadata value and converts it to a sortable form, e.g.:
 - `date(dd/mm/yyyy)`, e.g. for `created: 15/03/2024`
 - `date(mm/dd/yyyy)`, e.g. for `created: 03/15/2024`
+- `date(dd.mm.yyyy)`, `date(Mmm dd yyyy)`, `date(dd.mm.yy)`, `date(yymmdd)`, `date(yyyymmdd)`, ...
+
+The date formats are the same as for the date sorting symbols in titles. Differences:
+- write the format in lowercase, except `Mmm`: `date(dd/mm/yyyy)`, not `date(DD/MM/YYYY)` (an error)
+- with a separator, the day and the month need two digits: `05/03/2024`, not `5/3/2024`
+- the first date found anywhere in the value is used; without a separator it doesn't match a part of a longer number
 
 Example: `> a-z by-metadata: created using-extractor: date(dd/mm/yyyy)`.
 Dates in the ISO format (`2024-03-15`) don't need an extractor.
@@ -1224,6 +1243,27 @@ sorting-spec: |
 
   target-folder: Archive/*
   > a-z
+---
+```
+
+**33. Notes with dates in various formats in the titles (`240315 Standup`, `Report 15.03.2024`, `Mar 16 2024 Retro`), all together, newest first.**
+
+```yaml
+---
+sorting-spec: |
+  /+ \[yymmdd] ...
+  /+ ... \[dd.mm.yyyy]
+  /+ \[Mmm dd yyyy] ...
+    > a-z
+---
+```
+
+**34. Sort by the `published` property in the `dd.mm.yy` format (`published: 15.03.24`), oldest first.**
+
+```yaml
+---
+sorting-spec: |
+  < a-z by-metadata: published using-extractor: date(dd.mm.yy)
 ---
 ```
 

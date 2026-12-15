@@ -1,14 +1,8 @@
 import {
-    getNormalizedDate_NormalizerFn_for
+    DateFormatUsage,
+    getDateFormatSpec
 } from "./matchers";
 import {NormalizerFn} from "./custom-sort-types";
-
-type ExtractorFn = (mdataValue: string) => string|undefined
-
-interface DateExtractorSpec {
-    specPattern: string|RegExp,
-    extractorFn: MDataExtractor
-}
 
 export interface MDataExtractor {
     (mdataValue: string): string|undefined
@@ -22,36 +16,47 @@ export interface MDataExtractorParseResult {
 function getGenericPlainRegexpExtractorFn(extractorRegexp: RegExp, extractedValueNormalizer: NormalizerFn) {
     return (mdataValue: string): string | undefined => {
         const hasMatch = mdataValue?.match(extractorRegexp)
-        if (hasMatch && hasMatch[0]) {
-            return extractedValueNormalizer(hasMatch[0]) ?? undefined
+        // The first matching group, if present, is the extracted value (the regexp can guard the boundaries outside the group)
+        const extracted: string | undefined = hasMatch ? (hasMatch[1] ?? hasMatch[0]) : undefined
+        if (extracted) {
+            return extractedValueNormalizer(extracted) ?? undefined
         } else {
             return undefined
         }
     }
 }
 
-const Extractors: DateExtractorSpec[] = [
-    {   specPattern: 'date(dd/mm/yyyy)',
-        extractorFn: getGenericPlainRegexpExtractorFn(
-            new RegExp('\\d{2}/\\d{2}/\\d{4}'),
-            getNormalizedDate_NormalizerFn_for('/', 0, 1, 2)
-        )
-    }, {
-        specPattern: 'date(mm/dd/yyyy)',
-        extractorFn: getGenericPlainRegexpExtractorFn(
-            new RegExp('\\d{2}/\\d{2}/\\d{4}'),
-            getNormalizedDate_NormalizerFn_for('/', 1, 0, 2)
-        )
+const DateExtractorPrefix = 'date('
+const DateExtractorSuffix = ')'
+
+// Cached by canonical date format, to always return the same function for the same date format
+const dateExtractorFnsCache: Map<string, MDataExtractor> = new Map()
+
+// Generic date extractor, e.g. date(dd/mm/yyyy), date(yyyy-mm-dd), date(Mmm dd yyyy), date(yymmdd), see getDateFormatSpec()
+const getDateExtractorFn = (dateFormat: string): MDataExtractor | undefined => {
+    const dateFormatSpec = getDateFormatSpec(dateFormat, DateFormatUsage.Extractor)
+    if (!dateFormatSpec) {
+        return undefined
     }
-]
+    let extractorFn = dateExtractorFnsCache.get(dateFormatSpec.canonicalFormat)
+    if (!extractorFn) {
+        extractorFn = getGenericPlainRegexpExtractorFn(new RegExp(dateFormatSpec.regexStr, 'i'), dateFormatSpec.normalizerFn)
+        dateExtractorFnsCache.set(dateFormatSpec.canonicalFormat, extractorFn)
+    }
+    return extractorFn
+}
 
 export const tryParseAsMDataExtractorSpec = (s: string): MDataExtractorParseResult|undefined => {
-    // Simplistic initial implementation of the idea with hardcoded two extractors
-    for (const extrSpec of Extractors) {
-        if ('string' === typeof extrSpec.specPattern && s.trim().startsWith(extrSpec.specPattern)) {
-            return {
-                m: extrSpec.extractorFn,
-                remainder: s.substring(extrSpec.specPattern.length).trim()
+    const spec = s.trim()
+    if (spec.startsWith(DateExtractorPrefix)) {
+        const suffixIdx = spec.indexOf(DateExtractorSuffix, DateExtractorPrefix.length)
+        if (suffixIdx > 0) {
+            const extractorFn = getDateExtractorFn(spec.substring(DateExtractorPrefix.length, suffixIdx))
+            if (extractorFn) {
+                return {
+                    m: extractorFn,
+                    remainder: spec.substring(suffixIdx + DateExtractorSuffix.length).trim()
+                }
             }
         }
     }
@@ -59,6 +64,7 @@ export const tryParseAsMDataExtractorSpec = (s: string): MDataExtractorParseResu
 }
 
 export const _unitTests = {
-    extractorFnForDate_ddmmyyyy: Extractors.find((it) => it.specPattern === 'date(dd/mm/yyyy)')?.extractorFn!,
-    extractorFnForDate_mmddyyyy: Extractors.find((it) => it.specPattern === 'date(mm/dd/yyyy)')?.extractorFn!,
+    extractorFnForDate_ddmmyyyy: getDateExtractorFn('dd/mm/yyyy')!,
+    extractorFnForDate_mmddyyyy: getDateExtractorFn('mm/dd/yyyy')!,
+    getDateExtractorFn: getDateExtractorFn
 }

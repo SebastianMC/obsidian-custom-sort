@@ -4475,3 +4475,74 @@ describe('SortingSpecProcessor - escaped characters in metadata names', () => {
 		expect(group?.withMetadataMatcher!('c\\)d')).toBe(false)
 	})
 })
+
+describe('generic date sorting symbols in titles', () => {
+	it.each([
+		// Historical formats in any letter case, including the previously crashing lowercase month names and weeks
+		['\\[YYYY-MM-DD]', /^ *(\d{4}-[0-3]*[0-9]-[0-3]*[0-9])$/i, Date_yyyy_mm_dd_NormalizerFn],
+		['\\[dd-mmm-yyyy]', /^ *([0-3]*[0-9]-(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-\d{4})$/i, Date_dd_Mmm_yyyy_NormalizerFn],
+		['\\[MMM-DD-YYYY]', /^ *((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-[0-3]*[0-9]-\d{4})$/i, Date_Mmm_dd_yyyy_NormalizerFn],
+		['\\[yyyy-wwwiso]', /^ *(\d{4}-W[0-5]*[0-9][-+]?)$/i, Date_yyyy_WwwISO_NormalizerFn],
+		['\\[YYYY-WWW]', /^ *(\d{4}-W[0-5]*[0-9][-+]?)$/i, Date_yyyy_Www_NormalizerFn],
+		['\\[yyyy-www (mm-dd)]', /^ *(\d{4}-W[0-5]*[0-9] \([0-3]*[0-9]-[0-3]*[0-9]\))$/i, Date_yyyy_Www_mm_dd_NormalizerFn],
+	])('>%s< should become %s with the historical normalizer', (s: string, regex: RegExp, normalizerFn: any) => {
+		const result = convertPlainStringToRegex(s, RegexpUsedAs.FullMatch)
+		expect(result?.regexpSpec.regex).toEqual(regex)
+		expect(result?.regexpSpec.normalizerFn).toBe(normalizerFn)
+	})
+	it.each([
+		['Log \\[dd.mm.yyyy]', /^Log  *([0-3]*[0-9]\.[0-3]*[0-9]\.\d{4})$/i, 'Log 15.03.2024', '2024-03-15//'],
+		['\\[yyyy_mm_dd] notes', /^ *(\d{4}_[0-3]*[0-9]_[0-3]*[0-9]) notes$/i, '2024_03_15 notes', '2024-03-15//'],
+		['\\[Mmm dd yyyy]', /^ *((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-3]*[0-9] \d{4})$/i, 'mar 15 2024', '2024-03-15//'],
+		['\\[dd.mm.yy]', /^ *([0-3]*[0-9]\.[0-3]*[0-9]\.\d{2})$/i, '15.03.24', '2024-03-15//'],
+		['\\[yymmdd] - x', /^ *(\d{2}\d{2}\d{2}) \- x$/i, '240315 - x', '2024-03-15//'],
+		['\\[yymmdd]-x', /^ *(\d{2}\d{2}\d{2})\-x$/i, '991231-x', '1999-12-31//'],
+		['\\[YYYYMMDD]', /^ *(\d{4}\d{2}\d{2})$/i, '20240315', '2024-03-15//'],
+		['\\[ddMmmyy]', /^ *(\d{2}(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\d{2})$/i, '15Mar24', '2024-03-15//'],
+	])('>%s< should become %s and normalize >%s< to >%s<', (s: string, regex: RegExp, title: string, normalized: string) => {
+		const result = convertPlainStringToRegex(s, RegexpUsedAs.FullMatch)
+		expect(result?.regexpSpec.regex).toEqual(regex)
+		const match = result?.regexpSpec.regex.exec(title)
+		expect(match).toBeTruthy()
+		expect(result?.regexpSpec.normalizerFn!(match![1])).toBe(normalized)
+		expect(result?.containsAdvancedRegex).toBeTruthy()
+	})
+	it('should not match yymmdd as part of longer sequence of digits in title', () => {
+		const result = convertPlainStringToRegex('\\[yymmdd] note', RegexpUsedAs.FullMatch)
+		expect(result?.regexpSpec.regex.test('20240315 note')).toBe(false)
+		expect(result?.regexpSpec.regex.test('240315 note')).toBe(true)
+	})
+	it.each([
+		['\\[dd.mm.yyyy]', true],
+		['\\[yymmdd]', true],
+		['\\[YYMMDD]', true],
+		['\\[dd mm yyyy]', true],
+		['\\[dd/mm/yy]', true],
+		['\\[dd.mm-yyyy]', false],  // mixed separators
+		['\\[dd.mmyyyy]', false],   // partially separated
+		['\\[dd-dd-yyyy]', false],
+		['\\[mm-yyyy-dd]', false],
+		['\\[dd:mm:yyyy]', false],
+		['[dd-mm-yyyy]', false],    // no leading backslash
+	])('>%s< should be detected as sorting symbol: %s', (s: string, detected: boolean) => {
+		expect(detectSortingSymbols(s)).toBe(detected)
+	})
+	it('should detect two date sorting symbols', () => {
+		expect(hasMoreThanOneSortingSymbol('\\[yymmdd] and \\[dd.mm.yyyy]')).toBe(true)
+		expect(extractSortingSymbol('abc \\[DD.MM.YYYY] \\d+')).toBe('\\[DD.MM.YYYY]')
+	})
+	it('should parse a sorting spec with new date formats', () => {
+		const processor = new SortingSpecProcessor()
+		const inputTxtArr: Array<string> = `
+			/:files \\[yymmdd] ...
+			    > a-z
+			/:files ... \\[dd.mm.yyyy]
+			/:files \\[Mmm dd yyyy] notes
+		`.replace(/\t/gi, '').split('\n')
+		const result = processor.parseSortSpecFromText(inputTxtArr, 'mock-folder', 'custom-name-note.md')
+		const groups = result?.sortSpecByPath?.['mock-folder']?.groups!
+		expect(groups[0].regexPrefix?.regex).toEqual(/^ *(\d{2}\d{2}\d{2}) /i)
+		expect(groups[1].regexSuffix?.regex).toEqual(/  *([0-3]*[0-9]\.[0-3]*[0-9]\.\d{4})$/i)
+		expect(groups[2].regexPrefix?.regex).toEqual(/^ *((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-3]*[0-9] \d{4}) notes$/i)
+	})
+})

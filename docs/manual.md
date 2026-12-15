@@ -13,6 +13,7 @@ Some sections added ad-hoc, to be integrated later
   - [Priorities of sorting groups](#priorities-of-sorting-groups)
   - [Simple wildcards](#simple-wildcards)
     - [A single digit (exactly one)](#a-single-digit-exactly-one)
+  - [Dates in titles and in metadata](#dates-in-titles-and-in-metadata)
   - [Combining sorting groups](#combining-sorting-groups)
     - [An edge case: two adjacent combined sorting groups](#an-edge-case-two-adjacent-combined-sorting-groups)
   - [Bookmarks plugin integration](#bookmarks-plugin-integration)
@@ -145,6 +146,44 @@ matches all notes like `Section 5`, `Section 23` or `Section 015`
 As described above, the `\d` is equivalent to `\[0-9]` and can be used interchangeably\
 A group specification of `/folders Notes of \[0-9]\[0-9]\[0-9]\[0-9]`\
 matches the notes with titles like `Notes of 2022` or `Notes of 1999`
+
+## Dates in titles and in metadata
+
+A date sorting symbol in a group line matches a date in the title, e.g. `/:files \[dd.mm.yyyy] ...` matches `15.03.2024 Meeting`.
+The `date(...)` extractor takes a date out of a metadata value, e.g. `> a-z by-metadata: created using-extractor: date(dd.mm.yyyy)`.
+Both accept the same date formats:
+
+- the components: year `yyyy` or `yy`, month `mm` or `Mmm` (an English month abbreviation: `Jan` ... `Dec`), day `dd`
+- the order: the year first (`yyyy-mm-dd`, `yyyy-dd-mm`) or the year last (`dd-mm-yyyy`, `mm-dd-yyyy`)
+- the separator: one of `-` `.` `_` `/` or a space, the same one between all components, e.g. `\[dd.mm.yyyy]`, `\[yyyy_mm_dd]`, `\[Mmm dd yyyy]`
+- or no separator at all, e.g. `\[yymmdd]` for `240315`, `\[yyyymmdd]` for `20240315`, `\[ddMmmyy]` for `15Mar24`.
+  Without a separator each component has a fixed width: 4 digits for `yyyy`, 2 digits for `yy`, `mm` and `dd`
+- a two-digits year `yy` is understood as `20yy` for `00` ... `69` and as `19yy` for `70` ... `99`
+- the month abbreviations match in any letter case, e.g. `mar` or `MAR`
+- mixed separators like `\[dd.mm-yyyy]` are not a date sorting symbol
+
+The dates are converted to one common form, hence dates in different formats (also `yy` and `yyyy`) are sorted correctly together:
+
+```yaml
+---
+sorting-spec: |
+  /+ \[yymmdd] ...
+  /+ ... \[dd.mm.yyyy]
+  /+ \[Mmm dd yyyy] ...
+    > a-z
+---
+```
+
+The notes `240315 standup`, `Report 01.02.2024` and `Mar 16 2024 retro` are sorted together by their dates, the newest first.
+
+The differences between titles and metadata:
+- the `/` can't be used in file and folder names, so `\[dd/mm/yyyy]` doesn't make sense in titles. It does in the `date(dd/mm/yyyy)` extractor
+- in titles, with a separator, the day and the month can have one or two digits (`5.3.2024` and `05.03.2024`). The `date(...)` extractor requires two digits
+- in titles the letter case of the date format doesn't matter (`\[DD.MM.YYYY]` is fine). In `date(...)` it does: use the lowercase `yyyy`, `yy`, `mm`, `dd` and `Mmm`
+- the `date(...)` extractor finds the first date anywhere in the metadata value. Without a separator it doesn't match a part of a longer number,
+  e.g. `date(yymmdd)` doesn't match anything in `20240315`
+
+The week formats `\[yyyy-Www]`, `\[yyyy-WwwISO]` and `\[yyyy-Www (mm-dd)]` are available in titles only, with the `-` as the separator.
 
 ## Combining sorting groups
 

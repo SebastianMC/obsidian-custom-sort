@@ -15,7 +15,16 @@ import {
 	getNormalizedDate_yyyy_Www_NormalizerFn,
 	getNormalizedDate_yyyy_Www_mm_dd_NormalizerFn,
 	getNormalizedDate_yyyy_dd_mm_NormalizerFn,
-	getNormalizedDate_yyyy_mm_dd_NormalizerFn
+	getNormalizedDate_yyyy_mm_dd_NormalizerFn,
+	getDateFormatSpec,
+	getAllDateFormats,
+	DateFormatUsage,
+	Date_yyyy_mm_dd_RegexStr,
+	Date_yyyy_dd_mm_RegexStr,
+	Date_mm_dd_yyyy_RegexStr,
+	Date_dd_mm_yyyy_RegexStr,
+	Date_dd_Mmm_yyyy_RegexStr,
+	Date_Mmm_dd_yyyy_RegexStr
 } from "../../custom-sort/matchers";
 
 describe('Plain numbers regexp', () => {
@@ -472,5 +481,108 @@ describe('getNormalizedDate_yyyy_Www_NormalizerFn', () => {
 	];
 	it.each(params)('>%s< should become %s', (s: string, out: string) => {
 		expect(getNormalizedDate_yyyy_Www_NormalizerFn(s)).toBe(out)
+	})
+})
+
+describe('getDateFormatSpec - historical date formats retain their regexps', () => {
+	it.each([
+		[Date_yyyy_mm_dd_RegexStr, ' *(\\d{4}-[0-3]*[0-9]-[0-3]*[0-9])'],
+		[Date_yyyy_dd_mm_RegexStr, ' *(\\d{4}-[0-3]*[0-9]-[0-3]*[0-9])'],
+		[Date_mm_dd_yyyy_RegexStr, ' *([0-3]*[0-9]-[0-3]*[0-9]-\\d{4})'],
+		[Date_dd_mm_yyyy_RegexStr, ' *([0-3]*[0-9]-[0-3]*[0-9]-\\d{4})'],
+		[Date_dd_Mmm_yyyy_RegexStr, ' *([0-3]*[0-9]-(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-\\d{4})'],
+		[Date_Mmm_dd_yyyy_RegexStr, ' *((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-[0-3]*[0-9]-\\d{4})'],
+	])('%s should be %s', (actual: string, expected: string) => {
+		expect(actual).toBe(expected)
+	})
+	it('should return the same (cached) spec for the same format', () => {
+		expect(getDateFormatSpec('yyyy-mm-dd', DateFormatUsage.TitlePattern)!.normalizerFn).toBe(getNormalizedDate_yyyy_mm_dd_NormalizerFn)
+		expect(getDateFormatSpec('YYYY-MM-DD', DateFormatUsage.TitlePattern)!.normalizerFn).toBe(getNormalizedDate_yyyy_mm_dd_NormalizerFn)
+		expect(getDateFormatSpec('dd-mmm-yyyy', DateFormatUsage.TitlePattern)!.normalizerFn).toBe(getNormalizedDate_dd_Mmm_yyyy_NormalizerFn)
+	})
+})
+
+describe('getDateFormatSpec - format parsing', () => {
+	it.each([
+		['yyyy-mm-dd', 'yyyy-mm-dd', 'yyyy-mm-dd'],
+		['dd.mm.yyyy', 'dd.mm.yyyy', 'dd.mm.yyyy'],
+		['mm/dd/yy', 'mm/dd/yy', 'mm/dd/yy'],
+		['yyyy_dd_mm', 'yyyy_dd_mm', 'yyyy_dd_mm'],
+		['Mmm dd yyyy', 'Mmm dd yyyy', 'Mmm dd yyyy'],
+		['yymmdd', 'yymmdd', 'yymmdd'],
+		['yyyymmdd', 'yyyymmdd', 'yyyymmdd'],
+		['ddMmmyy', 'ddMmmyy', 'ddMmmyy'],
+		['ddmmmyyyy', 'ddMmmyyyy', undefined],     // in extractors the letter case matters
+		['YYYY-MM-DD', 'yyyy-mm-dd', undefined],   // in extractors the letter case matters
+		['DD-MMM-YYYY', 'dd-Mmm-yyyy', undefined], // in extractors the letter case matters
+		// Invalid formats
+		['', undefined, undefined],
+		['dd-mm', undefined, undefined],
+		['dd-mm-yyyy-', undefined, undefined],
+		['-dd-mm-yyyy', undefined, undefined],
+		['dd--mm-yyyy', undefined, undefined],
+		['dd.mm-yyyy', undefined, undefined],  // mixed separators
+		['dd.mmyyyy', undefined, undefined],   // partially separated
+		['dd-dd-yyyy', undefined, undefined],
+		['mm-yyyy-dd', undefined, undefined],  // the year must be first or last
+		['yyyy-mm-dd-dd', undefined, undefined],
+		['dd:mm:yyyy', undefined, undefined],  // unsupported separator
+		['yyy-mm-dd', undefined, undefined],
+		['dd-Mmmm-yyyy', undefined, undefined],
+	])('>%s< should be >%s< in titles and >%s< in extractors', (format: string, inTitle?: string, inExtractor?: string) => {
+		expect(getDateFormatSpec(format, DateFormatUsage.TitlePattern)?.canonicalFormat).toBe(inTitle)
+		expect(getDateFormatSpec(format, DateFormatUsage.Extractor)?.canonicalFormat).toBe(inExtractor)
+	})
+	it('should accept all formats from getAllDateFormats()', () => {
+		const formats = getAllDateFormats()
+		expect(formats.length).toBe(96)
+		formats.forEach((f) => {
+			expect(getDateFormatSpec(f, DateFormatUsage.TitlePattern)?.canonicalFormat).toBe(f)
+			expect(getDateFormatSpec(f, DateFormatUsage.Extractor)?.canonicalFormat).toBe(f)
+		})
+	})
+})
+
+describe('getDateFormatSpec - regexps', () => {
+	it.each([
+		['dd.mm.yyyy', DateFormatUsage.TitlePattern, ' *([0-3]*[0-9]\\.[0-3]*[0-9]\\.\\d{4})'],
+		['dd.mm.yyyy', DateFormatUsage.Extractor, '(\\d{2}\\.\\d{2}\\.\\d{4})'],
+		['dd/mm/yyyy', DateFormatUsage.Extractor, '(\\d{2}/\\d{2}/\\d{4})'],
+		['yymmdd', DateFormatUsage.TitlePattern, ' *(\\d{2}\\d{2}\\d{2})'],
+		['yymmdd', DateFormatUsage.Extractor, '(?:^|[^\\d])(\\d{2}\\d{2}\\d{2})(?![\\d])'],
+		['Mmmddyy', DateFormatUsage.Extractor, '(?:^|[^A-Za-z])((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\\d{2}\\d{2})(?![\\d])'],
+		['yyyyddMmm', DateFormatUsage.Extractor, '(?:^|[^\\d])(\\d{4}\\d{2}(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec))(?![A-Za-z])'],
+	])('>%s< (usage %s) should become >%s<', (format: string, usage: DateFormatUsage, regexStr: string) => {
+		expect(getDateFormatSpec(format, usage)?.regexStr).toBe(regexStr)
+	})
+})
+
+describe('getDateFormatSpec - normalizers', () => {
+	it.each([
+		['dd.mm.yyyy', '15.03.2024', '2024-03-15//'],
+		['dd.mm.yyyy', '5.3.2024', '2024-03-05//'],
+		['mm/dd/yyyy', '03/15/2024', '2024-03-15//'],
+		['yyyy_dd_mm', '2024_15_03', '2024-03-15//'],
+		['Mmm dd yyyy', 'Mar 15 2024', '2024-03-15//'],
+		['Mmm dd yyyy', 'mar 15 2024', '2024-03-15//'],  // month names are case-insensitive
+		['dd-Mmm-yyyy', '15-MAR-2024', '2024-03-15//'],
+		['yymmdd', '240315', '2024-03-15//'],
+		['yymmdd', '000101', '2000-01-01//'],
+		['yymmdd', '691231', '2069-12-31//'],
+		['yymmdd', '700101', '1970-01-01//'],
+		['yymmdd', '991231', '1999-12-31//'],
+		['ddmmyy', '150324', '2024-03-15//'],
+		['yyyymmdd', '20240315', '2024-03-15//'],
+		['ddMmmyy', '15Mar24', '2024-03-15//'],
+		['Mmmddyyyy', 'Mar152024', '2024-03-15//'],
+		['dd/mm/yy', '1/2/05', '2005-02-01//'],
+		['yy.mm.dd', '99.12.31', '1999-12-31//'],
+	])('>%s< should normalize >%s< to >%s<', (format: string, s: string, out: string) => {
+		expect(getDateFormatSpec(format, DateFormatUsage.TitlePattern)!.normalizerFn(s)).toBe(out)
+	})
+	it('should normalize yy and yyyy dates the same way', () => {
+		const yy = getDateFormatSpec('dd.mm.yy', DateFormatUsage.Extractor)!.normalizerFn('15.03.24')
+		const yyyy = getDateFormatSpec('yyyy-mm-dd', DateFormatUsage.TitlePattern)!.normalizerFn('2024-03-15')
+		expect(yy).toBe(yyyy)
 	})
 })

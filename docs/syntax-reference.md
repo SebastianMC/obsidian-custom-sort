@@ -160,11 +160,16 @@ A sorting symbol in a group line matches a part of the name. The group is then s
 | `\a+`, `\A+` | a word of ASCII letters, a word of letters in any language |
 | `\[yyyy-mm-dd]`, `\[yyyy-dd-mm]`, `\[dd-mm-yyyy]`, `\[mm-dd-yyyy]` | a date |
 | `\[dd-Mmm-yyyy]`, `\[Mmm-dd-yyyy]` | a date with an English month abbreviation, e.g. `15-Mar-2024` |
+| `\[dd.mm.yyyy]`, `\[yyyy_mm_dd]`, `\[Mmm dd yyyy]`, `\[dd.mm.yy]`, ... | a date with another separator (`-` `.` `_` `/` space) or with a two-digits year `yy` |
+| `\[yymmdd]`, `\[yyyymmdd]`, `\[ddMmmyy]`, ... | a date without a separator, fixed width components, e.g. `240315` |
 | `\[yyyy-Www]`, `\[yyyy-WwwISO]`, `\[yyyy-Www (mm-dd)]` | a week of year (U.S. or ISO numbering), optionally with the date of a day |
 
 - At most one sorting symbol per line
 - A sorting symbol must not be directly adjacent to `...`: write `... \d+`, not `...\d+`
 - Matching of lines with sorting symbols is case-insensitive
+- Date formats: year `yyyy` or `yy` (`00`-`69` is `20yy`, `70`-`99` is `19yy`), month `mm` or `Mmm`, day `dd`;
+  the year first or last; the same separator `-` `.` `_` `/` or space between all components, or no separator at all.
+  Dates in different formats are sorted correctly together. Details in the [manual](manual.md#dates-in-titles-and-in-metadata)
 
 ```yaml
 ---
@@ -283,7 +288,7 @@ sorting-spec: |
 | Element | Description |
 |---|---|
 | `by-metadata: <name>` | sort by the value of the metadata instead of the name. Without the name: `sort-index-value` |
-| `using-extractor: date(dd/mm/yyyy)` or `date(mm/dd/yyyy)` | use the date from the metadata value |
+| `using-extractor: date(<format>)`, e.g. `date(dd/mm/yyyy)`, `date(yyyy-mm-dd)`, `date(dd.mm.yy)`, `date(yymmdd)` | use the date from the metadata value. The same date formats as for the date sorting symbols, in lowercase (except `Mmm`) |
 | `default(<value>)` | the value for items without the metadata (or without a value) |
 
 - The elements go in this order: `< a-z by-metadata: <name> using-extractor: <extractor> default(<value>)`. Only `by-metadata:` is required
