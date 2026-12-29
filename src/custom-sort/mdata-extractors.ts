@@ -5,7 +5,7 @@ import {
 import {NormalizerFn} from "./custom-sort-types";
 
 export interface MDataExtractor {
-    (mdataValue: string): string|undefined
+    (mdataValue: any): string|undefined  // metadata values can be also numbers, booleans or lists
 }
 
 export interface MDataExtractorParseResult {
@@ -14,8 +14,9 @@ export interface MDataExtractorParseResult {
 }
 
 function getGenericPlainRegexpExtractorFn(extractorRegexp: RegExp, extractedValueNormalizer: NormalizerFn) {
-    return (mdataValue: string): string | undefined => {
-        const hasMatch = mdataValue?.match(extractorRegexp)
+    return (mdataValue: any): string | undefined => {
+        // Not only text, e.g. the not quoted 20240315 is a number in YAML. The text representation is used, the same as for sorting
+        const hasMatch = String(mdataValue ?? '').match(extractorRegexp)
         // The first matching group, if present, is the extracted value (the regexp can guard the boundaries outside the group)
         const extracted: string | undefined = hasMatch ? (hasMatch[1] ?? hasMatch[0]) : undefined
         if (extracted) {

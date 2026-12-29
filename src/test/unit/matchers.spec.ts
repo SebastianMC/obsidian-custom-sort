@@ -549,6 +549,7 @@ describe('getDateFormatSpec - regexps', () => {
 		['dd.mm.yyyy', DateFormatUsage.Extractor, '(\\d{2}\\.\\d{2}\\.\\d{4})'],
 		['dd/mm/yyyy', DateFormatUsage.Extractor, '(\\d{2}/\\d{2}/\\d{4})'],
 		['yymmdd', DateFormatUsage.TitlePattern, ' *(\\d{2}\\d{2}\\d{2})'],
+		['dd.mm.yy', DateFormatUsage.Extractor, '(?:^|[^\\d])(\\d{2}\\.\\d{2}\\.\\d{2})(?![\\d])'],
 		['yymmdd', DateFormatUsage.Extractor, '(?:^|[^\\d])(\\d{2}\\d{2}\\d{2})(?![\\d])'],
 		['Mmmddyy', DateFormatUsage.Extractor, '(?:^|[^A-Za-z])((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\\d{2}\\d{2})(?![\\d])'],
 		['yyyyddMmm', DateFormatUsage.Extractor, '(?:^|[^\\d])(\\d{4}\\d{2}(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec))(?![A-Za-z])'],

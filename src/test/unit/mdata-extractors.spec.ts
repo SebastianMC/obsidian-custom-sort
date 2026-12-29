@@ -61,6 +61,16 @@ describe('generic date extractors', () => {
         ['yyyy-mm-dd', '2024-3-15', undefined],
         ['dd.mm.yyyy', '15.03.2024', '2024-03-15//'],
         ['dd.mm.yy', 'on 15.03.24', '2024-03-15//'],
+        ['dd.mm.yy', '15.03.2024', undefined],     // four-digits year
+        ['dd.mm.yy', '115.03.24', undefined],      // part of a longer sequence of digits
+        ['dd.mm.yy', '15.03.2024, 16.03.24', '2024-03-16//'],
+        ['dd.mm.yy', '15.03.24 10:00', '2024-03-15//'],
+        ['dd-mm-yy', '2024-03-15', undefined],     // would be 24-03-15 otherwise
+        ['yy-mm-dd', '24-03-15', '2024-03-15//'],
+        ['yy-mm-dd', 'on 24-03-15T10:00', '2024-03-15//'],
+        ['yy-mm-dd', '1965-03-15', undefined],     // four-digits year
+        ['Mmm dd yy', 'on Mar 15 24', '2024-03-15//'],
+        ['Mmm dd yy', 'Mar 15 2024', undefined],   // four-digits year
         ['dd mm yyyy', '15 03 2024', '2024-03-15//'],
         ['dd_mm_yyyy', '15_03_2024', '2024-03-15//'],
         ['Mmm dd yyyy', 'Mar 15 2024', '2024-03-15//'],
@@ -82,6 +92,21 @@ describe('generic date extractors', () => {
         ['Mmmddyy', 'xMar1524', undefined],  // part of a longer word
     ])('date(%s) should extract from >%s< the value >%s<', (format: string, s: string, out: string|undefined) => {
         expect(_unitTests.getDateExtractorFn(format)!(s)).toBe(out)
+    })
+    it.each([
+        ['yyyymmdd', 20240315, '2024-03-15//'],
+        ['yymmdd', 240315, '2024-03-15//'],
+        ['yymmdd', 20240315, undefined],
+        ['dd/mm/yyyy', 5, undefined],
+        ['dd/mm/yyyy', 0, undefined],
+        ['dd/mm/yyyy', true, undefined],
+        ['dd/mm/yyyy', ['15/03/2024', '16/03/2024'], '2024-03-15//'],
+        ['dd/mm/yyyy', [], undefined],
+        ['dd/mm/yyyy', {a: 1}, undefined],
+        ['dd/mm/yyyy', null, undefined],
+        ['dd/mm/yyyy', undefined, undefined],
+    ])('date(%s) should handle the not text value %p', (format: string, value: any, out: string|undefined) => {
+        expect(_unitTests.getDateExtractorFn(format)!(value)).toBe(out)
     })
     it('should return the same function for the same date format', () => {
         expect(_unitTests.getDateExtractorFn('dd/mm/yyyy')).toBe(_unitTests.extractorFnForDate_ddmmyyyy)

@@ -180,8 +180,8 @@ The differences between titles and metadata:
 - the `/` can't be used in file and folder names, so `\[dd/mm/yyyy]` doesn't make sense in titles. It does in the `date(dd/mm/yyyy)` extractor
 - in titles, with a separator, the day and the month can have one or two digits (`5.3.2024` and `05.03.2024`). The `date(...)` extractor requires two digits
 - in titles the letter case of the date format doesn't matter (`\[DD.MM.YYYY]` is fine). In `date(...)` it does: use the lowercase `yyyy`, `yy`, `mm`, `dd` and `Mmm`
-- the `date(...)` extractor finds the first date anywhere in the metadata value. Without a separator it doesn't match a part of a longer number,
-  e.g. `date(yymmdd)` doesn't match anything in `20240315`
+- the `date(...)` extractor finds the first date anywhere in the metadata value. Without a separator or with a two-digits year `yy`
+  it doesn't match a part of a longer number, e.g. `date(yymmdd)` doesn't match anything in `20240315` and `date(dd.mm.yy)` in `15.03.2024`
 
 The week formats `\[yyyy-Www]`, `\[yyyy-WwwISO]` and `\[yyyy-Www (mm-dd)]` are available in titles only, with the `-` as the separator.
 

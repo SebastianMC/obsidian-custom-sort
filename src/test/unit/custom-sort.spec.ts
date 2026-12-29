@@ -2610,6 +2610,23 @@ describe('determineSortingGroup', () => {
 			expect(determineSortingGroup(file, spec, ctxWithFrontmatters({[FILE_PATH]: {m2: 'not a date'}})).metadataFieldValue)
 				.toBe('zzz')
 		})
+		it('should extract dates from numeric metadata values (parsed sorting spec)', () => {
+			const parsed = new SortingSpecProcessor().parseSortSpecFromText([
+				'target-folder: /',
+				'/:files',
+				'  < a-z by-metadata: created using-extractor: date(yyyymmdd)'
+			], 'mock-folder', 'custom-name-note.md')
+			const spec: CustomSortSpec = parsed!.sortSpecByPath!['/']
+			const ctx = ctxWithFrontmatters({
+				'Some parent folder/A.md': {created: 20240315},   // not quoted in YAML, hence a number
+				'Some parent folder/B.md': {created: '20230101'},
+				'Some parent folder/C.md': {created: 5},
+			})
+			const items = ['A', 'B', 'C'].map((name) => determineSortingGroup(mockTFile(name, 'md', 111, MOCK_TIMESTAMP, MOCK_TIMESTAMP), spec, ctx))
+			expect(items.map((it) => it.metadataFieldValue)).toEqual(['2024-03-15//', '2023-01-01//', undefined])
+			const sorterFn = getSorterFnFor(spec.groups[0].sorting!.order, undefined, SortingLevelId.forPrimary)
+			expect([...items].sort(sorterFn).map((it) => it.sortString)).toEqual(['B', 'A', 'C'])
+		})
 		it('should sort items by values from the cascade, interleaved (parsed sorting spec)', () => {
 			const parsed = new SortingSpecProcessor().parseSortSpecFromText([
 				'target-folder: /',

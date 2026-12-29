@@ -547,7 +547,8 @@ The full form, with the elements in this exact order (all except `by-metadata:` 
 The date formats are the same as for the date sorting symbols in titles. Differences:
 - write the format in lowercase, except `Mmm`: `date(dd/mm/yyyy)`, not `date(DD/MM/YYYY)` (an error)
 - with a separator, the day and the month need two digits: `05/03/2024`, not `5/3/2024`
-- the first date found anywhere in the value is used; without a separator it doesn't match a part of a longer number
+- the first date found anywhere in the value is used; without a separator or with a two-digits year `yy`
+  it doesn't match a part of a longer number: `date(dd.mm.yy)` finds no date in `15.03.2024`, use `date(dd.mm.yyyy)`
 
 Example: `> a-z by-metadata: created using-extractor: date(dd/mm/yyyy)`.
 Dates in the ISO format (`2024-03-15`) don't need an extractor.

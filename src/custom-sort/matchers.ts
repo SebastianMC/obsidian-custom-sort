@@ -243,8 +243,10 @@ export function getDateFormatSpec(format: string, usage: DateFormatUsage): DateF
 	let regexStr: string
 	if (usage === DateFormatUsage.TitlePattern) {
 		regexStr = ` *(${dateRegexStr})`
-	} else if (noSeparator) {
+	} else if (noSeparator || tokens.some((t) => t.twoDigitsYear)) {
 		// Guard the boundaries to not match a part of longer sequence of digits or letters. No lookbehind (iOS)
+		//    With yy e.g. the dd.mm.yy must not match the 15.03.20 in 15.03.2024
+		//    The yyyy formats with a separator are intentionally not guarded, for backward compatibility
 		const boundaryOf = (t: DateFormatToken) => t.monthName ? 'A-Za-z' : '\\d'
 		regexStr = `(?:^|[^${boundaryOf(tokens[0])}])(${dateRegexStr})(?![${boundaryOf(tokens[2])}])`
 	} else {
