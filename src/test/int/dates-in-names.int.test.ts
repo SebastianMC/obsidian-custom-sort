@@ -287,3 +287,50 @@ describe('sortFolderItems', () => {
 
 
 
+
+describe('sortFolderItems with generic date formats', () => {
+    it('should order together dates in different formats, with and without separators, yy and yyyy', () => {
+        // given
+        const processor: SortingSpecProcessor = new SortingSpecProcessor()
+        const sortSpecTxt =
+`
+   /+ \\[yymmdd] ...
+   /+ ... \\[dd.mm.yyyy]
+   /+ \\[Mmm dd yyyy] ...
+   /+ ... \\[yyyy_mm_dd]
+     > a-z
+`
+        const PARENT_PATH = 'parent/folder/path'
+        const sortSpecsCollection = processor.parseSortSpecFromText(
+            sortSpecTxt.split('\n'),
+            PARENT_PATH,
+            'file name with the sorting, irrelevant here'
+        )
+
+        const folder: TFolder = mockTFolder(PARENT_PATH,[
+            mockTFile('240315 standup', 'md'),
+            mockTFile('991231 millennium eve', 'md'),
+            mockTFile('Report 01.02.2024', 'md'),
+            mockTFile('Mar 16 2024 retro', 'md'),
+            mockTFile('Backup 2000_01_01', 'md'),
+            mockTFile('20240315 not a yymmdd date', 'md'),
+        ])
+        const sortSpec: CustomSortSpec = sortSpecsCollection?.sortSpecByPath![PARENT_PATH]!
+
+        const ctx: ProcessingContext = {}
+
+        // when
+        const result: Array<TAbstractFile> = sortFolderItems(folder, folder.children, sortSpec, ctx, OS_alphabetical)
+
+        // then
+        const orderedNames = result.map(f => f.name)
+        expect(orderedNames).toEqual([
+            'Mar 16 2024 retro.md',
+            '240315 standup.md',
+            'Report 01.02.2024.md',
+            'Backup 2000_01_01.md',
+            '991231 millennium eve.md',
+            '20240315 not a yymmdd date.md',
+        ])
+    })
+})

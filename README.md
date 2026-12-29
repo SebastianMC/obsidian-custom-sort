@@ -191,6 +191,7 @@ The list of automatic sorting orders includes:
 - `\d+`, `\.d+` or `\-d+` for plain numbers or compound plain numbers
 - `\a+` to extract the last word from title
 - `\[yyyy-mm-dd]`, `\[yyyy-dd-mm]`, `\[dd-Mmm-yyyy]`, `\[mm-dd-yyyy]`, `\[dd-mm-yyyy]`, `\[Mmm-dd-yyyy]`, `\[yyyy-Www (mm-dd)]`, `\[yyyy-Www]` or `\[yyyy-WwwISO]` to extract dates in various formats
+- other separators, two-digits years and no separator are also supported, e.g. `\[dd.mm.yyyy]`, `\[yyyy_mm_dd]`, `\[Mmm dd yyyy]`, `\[dd.mm.yy]`, `\[yymmdd]` or `\[yyyymmdd]`, see the [manual](docs/manual.md#dates-in-titles-and-in-metadata)
 
 ## Sorting by note name and note name with file extension
 

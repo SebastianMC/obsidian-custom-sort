@@ -17,12 +17,7 @@ import {
 	CompoundRomanNumberDashRegexStr,
 	CompoundRomanNumberDotRegexStr,
 	DASH_SEPARATOR,
-	Date_dd_mm_yyyy_RegexStr,
-	Date_dd_Mmm_yyyy_RegexStr,
-	Date_mm_dd_yyyy_RegexStr,
-	Date_Mmm_dd_yyyy_RegexStr,
-	Date_yyyy_dd_mm_RegexStr,
-	Date_yyyy_mm_dd_RegexStr,
+	DateFormatUsage,
 	Date_yyyy_Www_mm_dd_RegexStr,
 	Date_yyyy_Www_RegexStr,
 	Date_yyyy_WwwISO_RegexStr,
@@ -36,6 +31,8 @@ import {
 	getNormalizedDate_yyyy_Www_mm_dd_NormalizerFn,
 	getNormalizedDate_yyyy_Www_NormalizerFn,
 	getNormalizedDate_yyyy_WwwISO_NormalizerFn,
+	getAllDateFormats,
+	getDateFormatSpec,
 	getNormalizedNumber,
 	getNormalizedRomanNumber,
 	NumberRegexStr,
@@ -401,12 +398,9 @@ const InlineRegexSymbol_Digit1: string = '\\d'
 const InlineRegexSymbol_Digit2: string = '\\[0-9]'
 const InlineRegexSymbol_0_to_3: string = '\\[0-3]'
 
-const Date_yyyy_mm_dd_RegexSymbol: string = '\\[yyyy-mm-dd]'
-const Date_yyyy_dd_mm_RegexSymbol: string = '\\[yyyy-dd-mm]'
-const Date_dd_Mmm_yyyy_RegexSymbol: string = '\\[dd-Mmm-yyyy]'
-const Date_Mmm_dd_yyyy_RegexSymbol: string = '\\[Mmm-dd-yyyy]'
-const Date_dd_mm_yyyy_RegexSymbol: string = '\\[dd-mm-yyyy]'
-const Date_mm_dd_yyyy_RegexSymbol: string = '\\[mm-dd-yyyy]'
+// Generic date sorting symbol, e.g. \\[yyyy-mm-dd], \\[dd.mm.yyyy], \\[Mmm dd yyyy], \\[yymmdd], see getDateFormatSpec()
+const DateRegexSymbolPrefix: string = '\\['
+const DateRegexSymbolSuffix: string = ']'
 const Date_yyyy_Www_mm_dd_RegexSymbol: string = '\\[yyyy-Www (mm-dd)]'
 const Date_yyyy_Www_RegexSymbol: string = '\\[yyyy-Www]'
 const Date_yyyy_WwwISO_RegexSymbol: string = '\\[yyyy-WwwISO]'
@@ -429,12 +423,7 @@ const sortingSymbolsArr: Array<string> = [
 	escapeRegexUnsafeCharacters(CompoundRomanNumberDashRegexSymbol),
 	escapeRegexUnsafeCharacters(WordInASCIIRegexSymbol),
 	escapeRegexUnsafeCharacters(WordInAnyLanguageRegexSymbol),
-	escapeRegexUnsafeCharacters(Date_yyyy_mm_dd_RegexSymbol),
-	escapeRegexUnsafeCharacters(Date_yyyy_dd_mm_RegexSymbol),
-	escapeRegexUnsafeCharacters(Date_dd_Mmm_yyyy_RegexSymbol),
-	escapeRegexUnsafeCharacters(Date_Mmm_dd_yyyy_RegexSymbol),
-	escapeRegexUnsafeCharacters(Date_dd_mm_yyyy_RegexSymbol),
-	escapeRegexUnsafeCharacters(Date_mm_dd_yyyy_RegexSymbol),
+	`${escapeRegexUnsafeCharacters(DateRegexSymbolPrefix)}(?:${getAllDateFormats().map(escapeRegexUnsafeCharacters).join('|')})${escapeRegexUnsafeCharacters(DateRegexSymbolSuffix)}`,
 	escapeRegexUnsafeCharacters(Date_yyyy_Www_mm_dd_RegexSymbol),
 	escapeRegexUnsafeCharacters(Date_yyyy_WwwISO_RegexSymbol),
 	escapeRegexUnsafeCharacters(Date_yyyy_Www_RegexSymbol),
@@ -505,12 +494,12 @@ export const CompoundDashRomanNumberNormalizerFn: NormalizerFn = (s: string) => 
 export const NumberNormalizerFn: NormalizerFn = (s: string) => getNormalizedNumber(s)
 export const CompoundDotNumberNormalizerFn: NormalizerFn = (s: string) => getNormalizedNumber(s, DOT_SEPARATOR)
 export const CompoundDashNumberNormalizerFn: NormalizerFn = (s: string) => getNormalizedNumber(s, DASH_SEPARATOR)
-export const Date_yyyy_mm_dd_NormalizerFn: NormalizerFn = (s: string) => getNormalizedDate_yyyy_mm_dd_NormalizerFn(s)
-export const Date_yyyy_dd_mm_NormalizerFn: NormalizerFn = (s: string) => getNormalizedDate_yyyy_dd_mm_NormalizerFn(s)
-export const Date_dd_Mmm_yyyy_NormalizerFn: NormalizerFn = (s: string) => getNormalizedDate_dd_Mmm_yyyy_NormalizerFn(s)
-export const Date_Mmm_dd_yyyy_NormalizerFn: NormalizerFn = (s: string) => getNormalizedDate_Mmm_dd_yyyy_NormalizerFn(s)
-export const Date_dd_mm_yyyy_NormalizerFn: NormalizerFn = (s: string) => getNormalizedDate_dd_mm_yyyy_NormalizerFn(s)
-export const Date_mm_dd_yyyy_NormalizerFn: NormalizerFn = (s: string) => getNormalizedDate_mm_dd_yyyy_NormalizerFn(s)
+export const Date_yyyy_mm_dd_NormalizerFn: NormalizerFn = getNormalizedDate_yyyy_mm_dd_NormalizerFn
+export const Date_yyyy_dd_mm_NormalizerFn: NormalizerFn = getNormalizedDate_yyyy_dd_mm_NormalizerFn
+export const Date_dd_Mmm_yyyy_NormalizerFn: NormalizerFn = getNormalizedDate_dd_Mmm_yyyy_NormalizerFn
+export const Date_Mmm_dd_yyyy_NormalizerFn: NormalizerFn = getNormalizedDate_Mmm_dd_yyyy_NormalizerFn
+export const Date_dd_mm_yyyy_NormalizerFn: NormalizerFn = getNormalizedDate_dd_mm_yyyy_NormalizerFn
+export const Date_mm_dd_yyyy_NormalizerFn: NormalizerFn = getNormalizedDate_mm_dd_yyyy_NormalizerFn
 export const Date_yyyy_Www_mm_dd_NormalizerFn: NormalizerFn = (s: string) => getNormalizedDate_yyyy_Www_mm_dd_NormalizerFn(s)
 export const Date_yyyy_WwwISO_NormalizerFn: NormalizerFn = (s: string) => getNormalizedDate_yyyy_WwwISO_NormalizerFn(s)
 export const Date_yyyy_Www_NormalizerFn: NormalizerFn = (s: string) => getNormalizedDate_yyyy_Www_NormalizerFn(s)
@@ -525,12 +514,7 @@ export enum AdvancedRegexType {
 	CompoundDashRomanNumber,
 	WordInASCII,
 	WordInAnyLanguage,
-	Date_yyyy_mm_dd,
-	Date_yyyy_dd_mm,
-	Date_dd_Mmm_yyyy,
-	Date_Mmm_dd_yyyy,
-	Date_dd_mm_yyyy,
-	Date_mm_dd_yyyy,
+	Date,
 	Date_yyyy_Www_mm_dd_yyyy,
 	Date_yyyy_WwwISO,
 	Date_yyyy_Www
@@ -577,36 +561,6 @@ const sortingSymbolToRegexpStr: { [key: string]: RegExpSpecStr } = {
 		normalizerFn: IdentityNormalizerFn,
 		advancedRegexType: AdvancedRegexType.WordInAnyLanguage,
 		unicodeRegex: true
-	},
-	[Date_yyyy_mm_dd_RegexSymbol]: { // Intentionally retain character case
-		regexpStr: Date_yyyy_mm_dd_RegexStr,
-		normalizerFn: Date_yyyy_mm_dd_NormalizerFn,
-		advancedRegexType: AdvancedRegexType.Date_yyyy_mm_dd
-	},
-	[Date_yyyy_dd_mm_RegexSymbol]: { // Intentionally retain character case
-		regexpStr: Date_yyyy_dd_mm_RegexStr,
-		normalizerFn: Date_yyyy_dd_mm_NormalizerFn,
-		advancedRegexType: AdvancedRegexType.Date_yyyy_dd_mm
-	},
-	[Date_dd_Mmm_yyyy_RegexSymbol]: { // Intentionally retain character case
-		regexpStr: Date_dd_Mmm_yyyy_RegexStr,
-		normalizerFn: Date_dd_Mmm_yyyy_NormalizerFn,
-		advancedRegexType: AdvancedRegexType.Date_dd_Mmm_yyyy
-	},
-	[Date_Mmm_dd_yyyy_RegexSymbol]: { // Intentionally retain character case
-		regexpStr: Date_Mmm_dd_yyyy_RegexStr,
-		normalizerFn: Date_Mmm_dd_yyyy_NormalizerFn,
-		advancedRegexType: AdvancedRegexType.Date_Mmm_dd_yyyy
-	},
-	[Date_dd_mm_yyyy_RegexSymbol]: { // Intentionally retain character case
-		regexpStr: Date_dd_mm_yyyy_RegexStr,
-		normalizerFn: Date_dd_mm_yyyy_NormalizerFn,
-		advancedRegexType: AdvancedRegexType.Date_dd_mm_yyyy
-	},
-	[Date_mm_dd_yyyy_RegexSymbol]: { // Intentionally retain character case
-		regexpStr: Date_mm_dd_yyyy_RegexStr,
-		normalizerFn: Date_mm_dd_yyyy_NormalizerFn,
-		advancedRegexType: AdvancedRegexType.Date_mm_dd_yyyy
 	},
 	[Date_yyyy_Www_mm_dd_RegexSymbol]: { // Intentionally retain character case
 		regexpStr: Date_yyyy_Www_mm_dd_RegexStr,
@@ -661,13 +615,34 @@ export const convertPlainStringToFullMatchRegex = (s: string): RegexMatcherInfo 
 	return convertPlainStringToRegex(s, RegexpUsedAs.FullMatch)
 }
 
+// The detectedSymbol is guaranteed to be one of the sortingSymbolsArr, in any letter case
+const getRegExpSpecStrForSortingSymbol = (detectedSymbol: string): RegExpSpecStr | undefined => {
+	// for some sorting symbols lower- and upper-case syntax has different meaning, for some others not
+	const exactOrLowercase: RegExpSpecStr | undefined = sortingSymbolToRegexpStr[detectedSymbol] ?? sortingSymbolToRegexpStr[detectedSymbol.toLowerCase()]
+	if (exactOrLowercase) {
+		return exactOrLowercase
+	}
+	if (detectedSymbol.startsWith(DateRegexSymbolPrefix) && detectedSymbol.endsWith(DateRegexSymbolSuffix)) {
+		const dateFormatSpec = getDateFormatSpec(detectedSymbol.substring(DateRegexSymbolPrefix.length, detectedSymbol.length - DateRegexSymbolSuffix.length), DateFormatUsage.TitlePattern)
+		if (dateFormatSpec) {
+			return {
+				regexpStr: dateFormatSpec.regexStr,
+				normalizerFn: dateFormatSpec.normalizerFn,
+				advancedRegexType: AdvancedRegexType.Date
+			}
+		}
+	}
+	// Symbols with mixed letter case (e.g. \\[yyyy-WwwISO]) written in any letter case
+	const anyCaseKey: string | undefined = Object.keys(sortingSymbolToRegexpStr).find((key) => key.toLowerCase() === detectedSymbol.toLowerCase())
+	return anyCaseKey ? sortingSymbolToRegexpStr[anyCaseKey] : undefined
+}
+
 export const convertPlainStringToRegex = (s: string, actAs: RegexpUsedAs): RegexMatcherInfo | null => {
 	const regexMatchesStart: boolean = [RegexpUsedAs.Prefix, RegexpUsedAs.FullMatch].includes(actAs)
 	const regexMatchesEnding: boolean = [RegexpUsedAs.Suffix, RegexpUsedAs.FullMatch].includes(actAs)
 	const detectedSymbol: string | null = extractSortingSymbol(s)
 	if (detectedSymbol) {
-		// for some sorting symbols lower- and upper-case syntax has different meaning, for some others not
-		const replacement: RegExpSpecStr = sortingSymbolToRegexpStr[detectedSymbol] ?? sortingSymbolToRegexpStr[detectedSymbol.toLowerCase()]
+		const replacement: RegExpSpecStr = getRegExpSpecStrForSortingSymbol(detectedSymbol)!
 		const [extractedPrefix, extractedSuffix] = s!.split(detectedSymbol)
 		const regexPrefix: string = regexMatchesStart ? '^' : ''
 		const regexSuffix: string = regexMatchesEnding ? '$' : ''
