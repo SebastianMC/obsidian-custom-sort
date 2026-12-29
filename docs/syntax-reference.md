@@ -1,19 +1,40 @@
-> Document is partial, creation in progress
-> Please refer to [README.md](https://github.com/SebastianMC/obsidian-custom-sort/blob/master/README.md) for usage examples
-> Check [manual.md](https://github.com/SebastianMC/obsidian-custom-sort/blob/master/doc/manual.md), maybe that file has already some content?
+# Syntax reference
+
+A compact list of all elements of the sorting specification, each with a short description.
+Follow the links for details and examples: the [manual](./manual.md), the [advanced README](./advanced-README.md) and [wildcards.md](./wildcards.md).
+
+> Want an AI chat to write the sorting specification for you? Give it the self-contained
+> [CREATE-SORTING-SPEC-WITH-AI.md](../CREATE-SORTING-SPEC-WITH-AI.md) and describe the desired order in your own words.
+
+The syntax is described informally (instead of a formal grammar) to keep it understandable to non-technical persons.
 
 # Table of contents
 
-TBD
+- [The structure](#the-structure)
+- [Sorting specification](#sorting-specification)
+- [Section](#section)
+- [target-folder:](#target-folder)
+- [Comments](#comments)
+- [Sorting groups](#sorting-groups)
+  - [Matching by name](#matching-by-name)
+  - [Group type prefixes and the outsiders](#group-type-prefixes-and-the-outsiders)
+  - [Sorting symbols](#sorting-symbols)
+  - [Inline wildcards](#inline-wildcards)
+  - [Priority, combining, hiding](#priority-combining-hiding)
+  - [Special groups](#special-groups)
+  - [Metadata value matchers](#metadata-value-matchers)
+- [Sorting instructions](#sorting-instructions)
+  - [Where they go](#where-they-go)
+  - [Supported sorting methods](#supported-sorting-methods)
+  - [Two levels of sorting](#two-levels-of-sorting)
+  - [Sorting by metadata](#sorting-by-metadata)
+  - [Cascading values](#cascading-values)
+  - [Sorting by the part of the title matched by the sorting symbol](#sorting-by-the-part-of-the-title-matched-by-the-sorting-symbol)
+- [Indentation](#indentation)
+- [Alternate tokens](#alternate-tokens)
+- [Errors](#errors)
 
-# Introduction
-
-The syntax of sorting specification presented here intentionally uses an informal language (instead of a formal grammar definition).
-The intention is to make it understandable to non-technical persons.
-
-# The syntax
-
-**Visual presentation of the sorting specification structure**
+# The structure
 
 ![Visual idea of the syntax 1](./svg/syntax-1.svg)
 
@@ -23,130 +44,312 @@ The intention is to make it understandable to non-technical persons.
 
 ![Visual idea of the syntax 4](./svg/syntax-4.svg)
 
-## Sorting specification
+# Sorting specification
 
-- the `sorting specification` has textual format
-  - typically it is a multiline text 
-  - at the same time, in the simplest case, a single line specification is also possible
-- it has to be placed inside the frontmatter YAML in one or more Obsidian notes of the vault
-  - the YAML key `sorting-spec:` has to be used
-  - because indentation matters, the recommended multiline YAML syntax is `sorting-spec: |`
-    - refer to YAML syntax reference for details on how the pipe `|` character works (e.g. https://en.wikipedia.org/wiki/YAML#Basic_components)
-    - for practical notes and examples about `...` and indentation, see [wildcards.md](./wildcards.md)
-- the `sorting specification` comprises one or more [sections](#Section)
-  - each `section` has to reside in a single location (a single entry in frontmatter YAML of a note)
-  - multiple `sections` can exist under a single `sorting-spec: |` YAML entry, one after another
-  - the following Obsidian notes are scanned for `sorting-spec:` YAML entries:
-    - `sortspec` notes (that is `sortspec.md` files actually) in all folders of the vault, including the root folder
-    - the so called `folder notes` - by convention these are notes named exactly the same as their parent folder, e.g. `Inbox/Inbox.md`
-      - this works regardless if any 'Folder note' plugin is installed or not in the vault
-    - the single designated note, as configured in plugin settings
-  - all found `sections` in all above locations comprise the `sorting specification` for the vault
-    - the order doesn't matter
-    - it is a matter of personal preference whether to put all `sections` in a single YAML entry in a single note in the vault or if spread the specification over frontmatter of many notes
-      - the Obsidian standard text search for `sorting-spec:` is convenient enough to list all specification entries in the vault
-- empty lines inside the `sorting-spec: |` multiline value are ignored. They don't carry any semantic information
-  - specifically: the empty lines _DON'T_ indicate a new `section`
+- The `sorting specification` is text, typically multi-line, stored in the YAML front matter of notes under the key `sorting-spec:`
+  - because indentation matters, use the multi-line YAML syntax `sorting-spec: |`, indented with spaces (YAML doesn't allow tabs)
+  - a one-line form is possible for trivial cases, e.g. `sorting-spec: \< a-z`
+- The following notes are scanned for `sorting-spec:`:
+  - `sortspec` notes (the `sortspec.md` files) in any folder, the root folder included (also `sortspec.md.md` is accepted)
+  - folder notes: notes named exactly as their parent folder, e.g. `Inbox/Inbox.md`, with or without any folder notes plugin
+  - the note(s) configured in the plugin settings, by name or by path
+  - the index notes, when the name of the index note for folder notes is configured in the plugin settings
+- All found specifications together make the sorting specification of the vault. The order in which they are found doesn't matter
+- The specification consists of one or more [sections](#section)
+- Empty lines are ignored. They don't start a new section
+- After a change of the specification, click the ribbon icon of the plugin (or use the command `sort-on`) to parse and apply it
 
-## Section
+```yaml
+---
+sorting-spec: |
+  target-folder: Projects
+  < a-z
+---
+```
 
-- a [section](#Section) specifies sorting for one or more folders of the vault
-- a [section](#Section) starts with one or more [target-folder:](#target-folder) lines, each one specifying a folder or a folders (sub)tree
-	- the [target-folder:](#target-folder) is optional for the very first [section](#Section) in a `sorting-spec:` YAML entry.
-	  In that case it is assumed that the [target-folder:](#target-folder) is the parent folder of the note containing the `sorting-spec:`
-	- if a [target-folder:](#target-folder) is specified, the above default behavior is not applicable.
-	- subsequent lines with [target-folder:](#target-folder) are collected and treated as multi-target-folder specification
-		- empty lines are ignored
-		- [comments](#Comments) are ignored as well
-	- one (or more) [target-folder:](#target-folder) lines has to be followed by [sorting instruction(s)](#sorting-instructions) for these folders
-		- the `sorting instruction(s)` can be ignored only for the last (or only) [target-folder:](#target-folder) line of `sorting-spec:`.
-		  In that case, the default alphabetical sorting is assumed for the specified folders, treating the folders and notes equally
-	- occurrence of [target-folder:](#target-folder) line after one or more `sorting-instruction(s)` indicates a beginning of a new [section](#Section)
+# Section
 
-## target-folder:
+- A section specifies sorting for one or more folders
+- It starts with one or more [target-folder:](#target-folder) lines, followed by the [sorting groups](#sorting-groups) and [sorting instructions](#sorting-instructions) for these folders
+  - the `target-folder:` is optional in the very first section of a `sorting-spec:`. Then the section applies to the folder containing the note
+  - consecutive `target-folder:` lines (empty lines and comments in between are allowed) apply the same sorting to all these folders
+  - a `target-folder:` line without any sorting instructions is allowed only at the very end. The default alphabetical order applies then
+- A `target-folder:` line after sorting instructions starts a new section
 
-TBD
+```yaml
+---
+sorting-spec: |
+  target-folder: /
+  Projects
+  Areas
+  Archive
 
-## Sorting instruction(s)
+  target-folder: Projects
+  target-folder: Areas
+  > modified
+---
+```
 
-## Comments
+# target-folder:
 
-Lines starting with `//` are ignored
-> **NOTE:**
-> 
-> Depending on what indentation was used in the very first line of `sorting-spec: |`, it must be preserved also on comment lines.
-  For example:
-  ```yaml
-  sorting-spec: |
-    target-folder: /
-    target-folder: Archive
-    // This is some comment
-	     // This is also a valid comment
-    > modified
-  // This is not a valid comment -> indentation is smaller than of the very first line of sorting-spec:    
-  ```
+| Form | Applies to |
+|---|---|
+| `target-folder: /` | the root folder of the vault |
+| `target-folder: Some/Path` | the folder with the exact path, relative to the vault root |
+| `target-folder: .` | the folder containing the note with the specification |
+| `target-folder: ./Sub` | a sub-folder of the folder containing the note with the specification |
+| `target-folder: Some/Path/...` | the folder and its direct sub-folders |
+| `target-folder: Some/Path/*` | the folder and all its sub-folders at any depth (`/*` = all folders of the vault) |
+| `target-folder: name: Some name` | all folders with exactly this name, anywhere in the vault |
+| `target-folder: regexp: <regexp>` | all folders whose path matches the regular expression (expert feature, can hurt performance) |
 
+- Modifiers of `regexp:`, in any order before the expression: `for-name:` (match the name, not the path), `debug:` (log matches to the console), `/!:` `/!!:` `/!!!:` (priority among regexps)
+- Precedence when a folder is matched by more than one section: the exact path, then `name:`, then `regexp:`, then the wildcards (the deeper path wins, at equal depth `/...` wins over `/*`)
+- Duplicate exact paths, names or wildcard paths are reported as errors
+- `sorting: standard` returns the target folder(s) to the standard Obsidian sorting, e.g. to exclude them from a wildcard rule
 
-### Supported sorting methods
+Details: [Options for target-folder: matching](./manual.md#options-for-target-folder-matching), [Excluding folders from custom sorting](./manual.md#excluding-folders-from-custom-sorting)
 
-#### At folder level only
+# Comments
 
-- `sorting: standard` - gives back the control on order of items in hands of standard Obsidian mechanisms (UI driven).
- Typical (and intended) use: exclude a folder (or folders subtree) from a custom sorting resulting from wilcard-based target folder rule 
+- Lines starting with `//` are ignored
+- The comment lines have to keep at least the indentation of the very first line of `sorting-spec: |`, as all other lines (a YAML rule)
+- Text after `//` in a sorting instruction line is ignored too. In group lines and `matching:` lines it isn't, put comments in separate lines
 
-#### At folder and group level
+# Sorting groups
 
-- `< a-z` - alphabetical
-- `> a-z` - alphabetical reverse, aka alphabetical descending, 'z' goes before 'a'
-- `< true a-z` - true alphabetical, to understand the difference between this one and alphabetical refer to [Alphabetical, Natural and True Alphabetical sorting orders](../README.md#alphabetical-natural-and-true-alphabetical-sorting-orders)
-- `> true a-z` - true alphabetical reverse, aka true alphabetical descending, 'z' goes before 'a'
-- `< modified` - by modified time, the long untouched item goes first (modified time of folder is assumed the beginning of the world, so folders go first and alphabetical)
-- `> modified` - by modified time reverse, the most recently modified item goes first (modified time of folder is assumed the beginning of the world, so folders land in the bottom and alphabetical)
-- `< created` - by created time, the oldest item goes first (modified time of folder is assumed the beginning of the world, so folders go first and alphabetical) 
-- `> created` - by created time reverse, the newest item goes first (modified time of folder is assumed the beginning of the world, so folders land in the bottom and alphabetical)
-- `< advanced modified` - by modified time, the long untouched item goes first. For folders, their modification date is derived from the most recently modified direct child file.
- For extremely large vaults use with caution, as the sorting needs to scan all files inside a folder to determine the folder's modified date
-- `> advanced modified` - by modified time reverse, the most recently modified item goes first. For folders, their modification date is derived from the most recently modified direct child file.
- For extremely large vaults use with caution, as the sorting needs to scan all files inside a folder to determine the folder's modified date
-- `< advanced created` - by created time, the oldest item goes first. For folders, their creation date is derived from the oldest (ctime) direct child file.
- For extremely large vaults use with caution, as the sorting needs to scan all files inside a folder to determine the folder's created date
-- `> advanced created` - by created time reverse, the newest item goes first. For folders, their creation date is derived from the oldest (ctime) direct child file.
- For extremely large vaults use with caution, as the sorting needs to scan all files inside a folder to determine the folder's created date
+Each line which is not a `target-folder:`, a sorting instruction or a comment defines a sorting group.
+Each item of the folder (a file or a direct sub-folder) goes to the first group which matches it, and the groups are displayed in the order they are written.
+Items matched by no group go to the outsiders group, by default at the bottom.
 
-#### At group level only (aka secondary sorting rule)
+## Matching by name
 
-> Only applicable in edge cases based on numerical symbols, when the regex-based match is equal for more than one item
- and need to apply a secondary order on same matches.
+| Group line | Matches the names |
+|---|---|
+| `Inbox` | exactly `Inbox` |
+| `Focus...` | starting with `Focus` |
+| `...ive` | ending with `ive` |
+| `A...s` | starting with `A` and ending with `s` |
+| `...` | all names (all items which reach this group) |
 
-- `< a-z, created`
-- `> a-z, created`
-- `< a-z, created desc`
-- `> a-z, created desc`
-- `< a-z, modified`
-- `> a-z, modified`
-- `< a-z, modified desc`
-- `> a-z, modified desc`
-- `< a-z, advanced created`
-- `> a-z, advanced created`
-- `< a-z, advanced created desc`
-- `> a-z, advanced created desc`
-- `< a-z, advanced created`
-- `> a-z, advanced created`
-- `< a-z, advanced created desc`
-- `> a-z, advanced created desc`
+- Notes and other files are matched by the name without the extension, folders by their name
+- Plain text is matched case-sensitively. The `...` can be used only once in a line, the characters next to it (also spaces) are literal
+- A line not recognized as any other syntax is treated as an exact name
 
-### Alternate tokens
+## Group type prefixes and the outsiders
 
-Some tokens have shorter equivalents, which can be used interchangeably:
+| Prefix | Alternate | The group matches |
+|---|---|---|
+| `/:files` | `/:` | only files |
+| `/:files.` | `/:.` | only files, matching the name with the extension |
+| `/folders` | `/` | only folders |
+| `/folders:files` | `%`, `/%` | files and folders (the default) |
+| `/folders:files.` | `/%.` | files and folders, matching file names with the extension |
 
-- `target-folder:` --> `::::` e.g `target-folder: /` is equivalent to `:::: /`
-- `order-asc:` --> `<` e.g. `order-asc: modified` is equivalent to `< modified`
-- `order-desc:` --> `>` e.g. `order-desc: a-z` is equivalent to `> a-z`
-- `/:files` --> `/:` e.g. `/:files Chapter \.d+ ...` is equivalent to `/: Chapter \.d+ ...`
-- `/:files.` --> `/:.` e.g. `/:files. ... \-D+.md` is equivalent to `/:. ... \-D+.md`
-- `/folders` --> `/` e.g. `/folders Archive...` is equivalent to `/ Archive...`
-- `/folders:files` --> `%` e.g. `/folders:files Chapter...` is equivalent to `% Chapter...`
+A prefix alone defines the outsiders group of that kind (the items not matched by any other group), displayed at its position:
+`%` all of them, `/:files` the files, `/folders` the folders.
 
-Additional shorter equivalents to allow single-liners like `sorting-spec: \< a-z`:
-- `order-asc:` --> `\<` e.g. `order-asc: modified` is equivalent to `\< modified`
-- `order-desc:` --> `\>` e.g. `order-desc: a-z` is equivalent to `\> a-z`
+## Sorting symbols
+
+A sorting symbol in a group line matches a part of the name. The group is then sorted by the value of that part (with the alphabetical order, also the default).
+
+| Symbol | Matches |
+|---|---|
+| `\d+`, `\.d+`, `\-d+` | a number, a compound number with `.` or `-` (e.g. `1.2.10`) |
+| `\R+`, `\.R+`, `\-R+` | a Roman number, a compound Roman number with `.` or `-` |
+| `\a+`, `\A+` | a word of ASCII letters, a word of letters in any language |
+| `\[yyyy-mm-dd]`, `\[yyyy-dd-mm]`, `\[dd-mm-yyyy]`, `\[mm-dd-yyyy]` | a date |
+| `\[dd-Mmm-yyyy]`, `\[Mmm-dd-yyyy]` | a date with an English month abbreviation, e.g. `15-Mar-2024` |
+| `\[yyyy-Www]`, `\[yyyy-WwwISO]`, `\[yyyy-Www (mm-dd)]` | a week of year (U.S. or ISO numbering), optionally with the date of a day |
+
+- At most one sorting symbol per line
+- A sorting symbol must not be directly adjacent to `...`: write `... \d+`, not `...\d+`
+- Matching of lines with sorting symbols is case-insensitive
+
+```yaml
+---
+sorting-spec: |
+  target-folder: Book
+  Preface
+  Chapter \d+ ...
+    < a-z
+  ... \R+
+    < a-z
+---
+```
+
+## Inline wildcards
+
+Match exactly one character, no sorting by them: `\d` or `\[0-9]` a digit, `\[0-3]` a digit from 0 to 3, `\C` an uppercase letter, `\l` a lowercase letter.
+`\C` and `\l` make the matching case-sensitive. They can't be used on both sides of `...`.
+
+## Priority, combining, hiding
+
+- `/!`, `/!!`, `/!!!` (the highest): the group is matched before the groups without priority. It is still displayed at its position. Example: `/! /:files Archive...`
+- `/+`: combine adjacent groups into one, sorted together. The sorting instruction goes below the last of them
+- The priority and combine prefixes go before the group type prefix: `/! /+ /:files Beta`
+- `/--hide: <name.ext>`, alternate `--% <name.ext>`: hide the item with this exact name (files with the extension)
+
+Details: [Priorities of sorting groups](./manual.md#priorities-of-sorting-groups), [Combining sorting groups](./manual.md#combining-sorting-groups)
+
+## Special groups
+
+| Group line | Matches |
+|---|---|
+| `bookmarked:` | items bookmarked in the Bookmarks core plugin (the group set in the plugin settings) |
+| `with-icon:` | items with any icon of the Iconize plugin |
+| `with-icon: <icon name>` | items with that icon |
+| `with-metadata: <name>` | notes having the metadata, whatever its value (folders: via their folder notes) |
+| `with-metadata: <name> matching: <matcher>` | notes whose metadata value matches, see [below](#metadata-value-matchers) |
+| `with-metadata:` | as above, for the default metadata `sort-index-value` |
+
+All of them accept the prefixes, e.g. `/:files with-metadata: status`.
+
+## Metadata value matchers
+
+The matcher has to be the only text after `matching:`. The names of matchers are case-sensitive.
+
+| Matcher | Matches |
+|---|---|
+| `value(x)`, `valueS(x)` | the text, case-insensitive, numbers inside compared as numbers |
+| `valueE(x)` | the text, case-insensitive, true alphabetical |
+| `valueD(x:default)`, `valueED(x:default)` | as above, `default` is used for missing or empty metadata |
+| `valueN(5)`, `valueF(5.0)`, `valueB(true)` | an integer, a decimal number, a boolean |
+| `range[a,b]`, `rangeE[a,b]`, `rangeN[1,10]`, `rangeF[1.0,10.0]` | a range; `[ ]` inclusive, `( )` exclusive, empty edge = no limit |
+| `contains(x)`, `containsAny(x,y)`, `containsAll(x,y)` | lists, with the same `E`, `D`, `ED`, `N`, `F`, `B` variants |
+| `not-empty-value` | any value except none, `""` and `[]` |
+
+`\` is the escape character in values and in metadata names: `)` and `\` have to be escaped, in some places also `:` and `,`.
+
+Details: [Grouping by metadata values](./manual.md#grouping-by-metadata-values)
+
+```yaml
+---
+sorting-spec: |
+  target-folder: Books
+  with-metadata: status matching: value(reading)
+  with-metadata: tags matching: containsAny(fiction,poetry)
+  with-metadata: rating matching: rangeN[8,)
+---
+```
+
+# Sorting instructions
+
+## Where they go
+
+- **folder level**: at the base indentation, anywhere in the section. It applies to the groups without their own sorting instruction. At most one per section
+- **group level**: in the line directly below the group line, indented deeper. At most one per group (in combined groups only the last one)
+- When the group level sorting gives equal results, the folder level sorting is used, then the alphabetical order
+
+## Supported sorting methods
+
+The direction `<` (ascending) or `>` (descending) followed by the name of the order, e.g. `< a-z`, `> modified`.
+
+| Order | Description |
+|---|---|
+| `a-z` | alphabetical, natural: numbers compared as numbers (`2` before `11`) |
+| `true a-z` | true alphabetical: character by character (`11` before `2`) |
+| `a-z.`, `true a-z.` | as above, comparing the names with the file extension |
+| `created`, `modified` | by the file dates. Folders are not dated: they go first (`<`) or last (`>`), alphabetically |
+| `advanced created`, `advanced modified` | as above, also for folders: their dates come from their direct child files |
+| `advanced recursive created`, `advanced recursive modified` | as above, scanning all the descendants of folders. Use with care in large vaults |
+| `vsc-unicode` | by Unicode code points, e.g. uppercase before lowercase |
+| `vsc-unicode-natural` | by Unicode code points, numbers compared as numbers |
+| `excel-base26` | like Excel column names: `a`...`z`, `aa`...`zz`, `aaa`...`zzz`. Case-insensitive, only the first 3 characters matter |
+| `files-first`, `folders-first` | files before folders or vice versa, the direction doesn't matter |
+| `by-bookmarks-order` | the order of items in the Bookmarks core plugin |
+| `standard`, `ui selected` | the order selected in the Obsidian UI. At folder level `sorting: standard` returns the folder to the standard Obsidian sorting |
+
+Details: [Alphabetical, Natural and True Alphabetical sorting orders](./advanced-README.md#alphabetical-natural-and-true-alphabetical-sorting-orders)
+
+## Two levels of sorting
+
+A `,` separates two levels of sorting: the second one sorts the items equal by the first one.
+In the second level the direction can also go after the order name (`asc`, `desc`, `order-asc`, `order-desc`), or be omitted (ascending).
+Combining the folder level and the group level this gives up to 4 levels.
+
+```yaml
+---
+sorting-spec: |
+  target-folder: Notes
+  < folders-first, < a-z
+  /:files
+    > a-z by-metadata: priority, modified desc
+---
+```
+
+## Sorting by metadata
+
+| Element | Description |
+|---|---|
+| `by-metadata: <name>` | sort by the value of the metadata instead of the name. Without the name: `sort-index-value` |
+| `using-extractor: date(dd/mm/yyyy)` or `date(mm/dd/yyyy)` | use the date from the metadata value |
+| `default(<value>)` | the value for items without the metadata (or without a value) |
+
+- The elements go in this order: `< a-z by-metadata: <name> using-extractor: <extractor> default(<value>)`. Only `by-metadata:` is required
+- Supported orders: `a-z`, `a-z.`, `true a-z`, `true a-z.`, `vsc-unicode`, `vsc-unicode-natural`, `excel-base26`
+- Items without the metadata (and without a default) go after the others (before them for `>`)
+- For folders, the metadata of their folder notes is used
+- A `,` in the default value or in the metadata name has to be escaped as `\,`
+
+Details: [Default values for sorting by metadata](./manual.md#default-values-for-sorting-by-metadata), [Example 14 of advanced README](./advanced-README.md#example-14-grouping-and-sorting-by-metadata-value)
+
+## Cascading values
+
+Fallback values for `by-metadata:` (and `by-sorting-symbol`) in the lines below the sorting instruction, each line indented deeper than the line above.
+A step can be another `by-metadata:`, `by-sorting-symbol`, the title (`< a-z`) or `default(<value>)`.
+The direction and the order name of a step are optional, if given they have to be the same as in the sorting instruction.
+A step starting with `,` cascades only the second level.
+
+```yaml
+---
+sorting-spec: |
+  < a-z by-metadata: title-override
+    < a-z by-metadata: alt-title
+      < a-z
+---
+```
+
+Details: [Cascading values for sorting by metadata](./manual.md#cascading-values-for-sorting-by-metadata)
+
+## Sorting by the part of the title matched by the sorting symbol
+
+`by-sorting-symbol` sorts by the part of the name matched by the sorting symbol of the group, e.g. `> a-z by-sorting-symbol`.
+Mostly useful in combined groups and in cascades with `by-metadata:`.
+
+Details: [The part of the title matched by the sorting symbol](./manual.md#the-part-of-the-title-matched-by-the-sorting-symbol)
+
+# Indentation
+
+Relative to the very first line of `sorting-spec: |`:
+- `target-folder:` lines, group lines and folder level sorting instructions: not indented
+- group level sorting instructions: indented deeper than the group line above
+- cascade steps: each indented deeper than the line above
+
+For practical notes and examples see [wildcards.md](./wildcards.md#indentation-matters).
+
+# Alternate tokens
+
+| Token | Alternates | Example |
+|---|---|---|
+| `target-folder:` | `::::` | `:::: /` |
+| `order-asc:` | `<`, `\<` | `< modified` |
+| `order-desc:` | `>`, `\>` | `> a-z` |
+| (no direction) | `sorting:` | `sorting: standard` |
+| `/:files` | `/:` | `/: Chapter \.d+ ...` |
+| `/:files.` | `/:.` | `/:. ... \-D+.md` |
+| `/folders` | `/` | `/ Archive...` |
+| `/folders:files` | `%`, `/%` | `% Chapter...` |
+| `/folders:files.` | `/%.` | `/%. ...md` |
+| `/--hide:` | `--%` | `--% sortspec.md` |
+| `vsc-unicode` | `unicode-charcode` | `< unicode-charcode` |
+| `vsc-unicode-natural` | `unicode-charcode-natural` | `< unicode-charcode-natural` |
+| `standard` | `ui selected` | `sorting: ui selected` |
+
+The `\<` and `\>` allow one-line YAML entries like `sorting-spec: \< a-z`.
+
+# Errors
+
+A syntax error is reported in a notice and in the developer console, with the file, the line number, the problem code and details.
+The plugin is suspended until the specification is fixed. The list of problem codes with causes and fixes is in the
+[error catalogue of CREATE-SORTING-SPEC-WITH-AI.md](../CREATE-SORTING-SPEC-WITH-AI.md#12-error-catalogue).
