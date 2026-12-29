@@ -7,12 +7,15 @@ import {
 	Vault
 } from 'obsidian';
 import {
+	CollatorCompare,
 	DEFAULT_FOLDER_CTIME,
+	ExcelBase26Compare,
 	DEFAULT_FOLDER_MTIME,
 	determineFolderDatesIfNeeded,
 	determineSortingGroup,
 	EQUAL_OR_UNCOMPARABLE,
 	FolderItemForSorting,
+	getComparator,
 	getSorterFnFor,
 	matchGroupRegex,
 	ProcessingContext,
@@ -20,12 +23,14 @@ import {
 	sorterByFolderCDate,
 	sorterByFolderMDate,
 	sorterByMetadataField,
-	SorterFn
+	SorterFn,
+	SortingLevelId
 } from '../../custom-sort/custom-sort';
 import {
 	_unitTests
 } from '../../custom-sort/custom-sort'
 import {
+	CustomSort,
 	CustomSortGroupType,
 	CustomSortOrder,
 	CustomSortSpec,
@@ -33,7 +38,8 @@ import {
 } from '../../custom-sort/custom-sort-types';
 import {
 	CompoundDashNumberNormalizerFn,
-	CompoundDotRomanNumberNormalizerFn
+	CompoundDotRomanNumberNormalizerFn,
+	SortingSpecProcessor
 } from "../../custom-sort/sorting-spec-processor";
 import {
 	BookmarksPluginInterface
@@ -54,6 +60,10 @@ import {
 	mockTFolder,
 	mockTFolderWithChildren
 } from "../mocks";
+import {
+	_unitTests as extractorsUnitTests,
+	MDataExtractor
+} from "../../custom-sort/mdata-extractors";
 
 const MockedLoc: Pos = {
 	start: {col:0,offset:0,line:0},
@@ -2415,6 +2425,258 @@ describe('determineSortingGroup', () => {
 		})
 	})
 
+	describe('when sort by metadata with default value is involved', () => {
+		const FILE_PATH = 'Some parent folder/References.md'
+		const ctxWithFrontmatter = (frontmatter: {[key: string]: any}|undefined): ProcessingContext => ({
+			_mCache: {
+				getCache: function (path: string): CachedMetadata | undefined {
+					return path === FILE_PATH && frontmatter ? { frontmatter: {...frontmatter, position: MockedLoc} } : undefined
+				}
+			} as MetadataCache
+		} as ProcessingContext)
+		const specWithDefaults = (sorting: Partial<CustomSort>): CustomSortSpec => ({
+			targetFoldersPaths: ['/'],
+			groups: [{
+				type: CustomSortGroupType.ExactPrefix,
+				exactPrefix: 'Ref',
+				sorting: {order: CustomSortOrder.byMetadataFieldAlphabetical, byMetadata: 'priority', metadataDefaultValue: '5', ...sorting},
+				secondarySorting: {order: CustomSortOrder.byMetadataFieldAlphabetical, byMetadata: 'mdata-2', metadataDefaultValue: 'def 2'},
+			}],
+			defaultSorting: {order: CustomSortOrder.byMetadataFieldTrueAlphabetical, byMetadata: 'mdata-3', metadataDefaultValue: 'def 3'},
+			defaultSecondarySorting: {order: CustomSortOrder.byMetadataFieldTrueAlphabeticalReverse, byMetadata: 'mdata-4', metadataDefaultValue: 'def 4'},
+		})
+		it.each([
+			['no frontmatter at all', undefined, '5'],
+			['metadata field missing', {other: 'x'}, '5'],
+			['metadata field without value', {priority: null}, '5'],
+			['metadata field with value', {priority: '1'}, '1'],
+			['metadata field with numeric value', {priority: 0}, 0],
+			['metadata field with false value', {priority: false}, false],
+			['metadata field with empty string value', {priority: ''}, ''],
+		])('should use the default value correctly when %s', (_: string, frontmatter: {[key: string]: any}|undefined, expected: any) => {
+			const file: TFile = mockTFile('References', 'md', 111, MOCK_TIMESTAMP + 222, MOCK_TIMESTAMP + 333);
+			const result = determineSortingGroup(file, specWithDefaults({}), ctxWithFrontmatter(frontmatter))
+			expect(result.metadataFieldValue).toStrictEqual(expected)
+		})
+		it('should apply the default value at every level independently', () => {
+			const file: TFile = mockTFile('References', 'md', 111, MOCK_TIMESTAMP + 222, MOCK_TIMESTAMP + 333);
+			const result = determineSortingGroup(file, specWithDefaults({}), ctxWithFrontmatter({'mdata-3': 'value 3'}))
+			expect(result).toEqual({
+				groupIdx: 0,
+				isFolder: false,
+				sortString: "References",
+				sortStringWithExt: "References.md",
+				ctime: MOCK_TIMESTAMP + 222,
+				mtime: MOCK_TIMESTAMP + 333,
+				path: FILE_PATH,
+				metadataFieldValue: '5',
+				metadataFieldValueSecondary: 'def 2',
+				metadataFieldValueForDerived: 'value 3',
+				metadataFieldValueForDerivedSecondary: 'def 4',
+			} as FolderItemForSorting);
+		})
+		it('should apply the value extractor to the default value', () => {
+			const file: TFile = mockTFile('References', 'md', 111, MOCK_TIMESTAMP + 222, MOCK_TIMESTAMP + 333);
+			const sortSpec = specWithDefaults({
+				byMetadata: 'created',
+				metadataValueExtractor: extractorsUnitTests.extractorFnForDate_ddmmyyyy,
+				metadataDefaultValue: '01/02/2000'
+			})
+			expect(extractorsUnitTests.extractorFnForDate_ddmmyyyy('01/02/2000')).toBeDefined()
+			expect(determineSortingGroup(file, sortSpec, ctxWithFrontmatter({})).metadataFieldValue)
+				.toBe(extractorsUnitTests.extractorFnForDate_ddmmyyyy('01/02/2000'))
+			expect(determineSortingGroup(file, sortSpec, ctxWithFrontmatter({created: '03/04/2001'})).metadataFieldValue)
+				.toBe(extractorsUnitTests.extractorFnForDate_ddmmyyyy('03/04/2001'))
+		})
+		it('should prefer the value from the index note of a folder over the default value', () => {
+			const folder: TFolder = mockTFolder('References');
+			const ctx: ProcessingContext = {
+				_mCache: {
+					getCache: function (path: string): CachedMetadata | undefined {
+						return path === 'References/index.md' ? {frontmatter: {priority: '2', position: MockedLoc}} : undefined
+					}
+				} as MetadataCache,
+				plugin: { indexNoteBasename: () => 'index' } as any
+			} as ProcessingContext
+			expect(determineSortingGroup(folder, specWithDefaults({}), ctx).metadataFieldValue).toBe('2')
+			const ctxNoIndexValue: ProcessingContext = {...ctx, plugin: { indexNoteBasename: () => 'other-index' } as any} as ProcessingContext
+			expect(determineSortingGroup(folder, specWithDefaults({}), ctxNoIndexValue).metadataFieldValue).toBe('5')
+		})
+		it('should sort items without metadata at the position of the default value', () => {
+			const fm: {[path: string]: {[key: string]: any}} = {
+				'Some parent folder/Ref1.md': {priority: '3'},
+				'Some parent folder/Ref2.md': {priority: '7'},
+				'Some parent folder/Ref3.md': {},
+			}
+			const ctxMulti: ProcessingContext = {
+				_mCache: {
+					getCache: (path: string): CachedMetadata | undefined => fm[path] ? {frontmatter: {...fm[path], position: MockedLoc}} : undefined
+				} as MetadataCache
+			} as ProcessingContext
+			const items = ['Ref1', 'Ref2', 'Ref3'].map((name) => determineSortingGroup(mockTFile(name, 'md', 111, MOCK_TIMESTAMP, MOCK_TIMESTAMP), specWithDefaults({}), ctxMulti))
+			const sorterFn = sorterByMetadataField(false, undefined, CollatorCompare)
+			expect([...items].sort(sorterFn).map((it) => it.sortString)).toEqual(['Ref1', 'Ref3', 'Ref2'])
+			const reverseSorterFn = sorterByMetadataField(true, undefined, CollatorCompare)
+			expect([...items].sort(reverseSorterFn).map((it) => it.sortString)).toEqual(['Ref2', 'Ref3', 'Ref1'])
+		})
+	})
+
+	describe('when sort by metadata with cascading value providers is involved', () => {
+		const ctxWithFrontmatters = (fm: {[path: string]: {[key: string]: any}}): ProcessingContext => ({
+			_mCache: {
+				getCache: (path: string): CachedMetadata | undefined => fm[path] ? {frontmatter: {...fm[path], position: MockedLoc}} : undefined
+			} as MetadataCache
+		} as ProcessingContext)
+		const specWithCascade = (cascade: Array<CustomSort>, mdataExtractor?: MDataExtractor): CustomSortSpec => ({
+			targetFoldersPaths: ['/'],
+			groups: [{
+				type: CustomSortGroupType.ExactPrefix,
+				exactPrefix: 'Ref',
+				sorting: {order: CustomSortOrder.byMetadataFieldAlphabetical, byMetadata: 'm1', metadataValueExtractor: mdataExtractor, cascade: cascade},
+				secondarySorting: {order: CustomSortOrder.byMetadataFieldAlphabetical, byMetadata: 'mdata-2', cascade: [{order: CustomSortOrder.alphabetical}]},
+			}],
+			defaultSorting: {order: CustomSortOrder.byMetadataFieldTrueAlphabetical, byMetadata: 'mdata-3', cascade: [{order: CustomSortOrder.byMetadataFieldTrueAlphabetical, byMetadata: 'mdata-3b'}]},
+			defaultSecondarySorting: {order: CustomSortOrder.byMetadataFieldTrueAlphabetical, cascade: [{order: CustomSortOrder.byMetadataFieldTrueAlphabetical, metadataDefaultValue: 'def 4', defaultValueOnly: true}]},
+		})
+		const CASCADE: Array<CustomSort> = [
+			{order: CustomSortOrder.byMetadataFieldAlphabetical, byMetadata: 'm2'},
+			{order: CustomSortOrder.byMetadataFieldAlphabetical, byMetadata: 'm3', metadataDefaultValue: 'def 3'},
+		]
+		const FILE_PATH = 'Some parent folder/References.md'
+		it.each([
+			['no frontmatter at all', undefined, 'def 3'],
+			['the first value present', {m1: 'v1', m2: 'v2', m3: 'v3'}, 'v1'],
+			['the first value missing', {m2: 'v2', m3: 'v3'}, 'v2'],
+			['the first value empty', {m1: null, m2: 'v2', m3: 'v3'}, 'v2'],
+			['the first value false', {m1: false, m2: 'v2'}, false],
+			['the first value empty string', {m1: '', m2: 'v2'}, ''],
+			['the first two values missing', {m3: 'v3'}, 'v3'],
+			['all values missing', {other: 'x'}, 'def 3'],
+		])('should use the first value available in the cascade when %s', (_: string, frontmatter: {[key: string]: any}|undefined, expected: any) => {
+			const file: TFile = mockTFile('References', 'md', 111, MOCK_TIMESTAMP + 222, MOCK_TIMESTAMP + 333);
+			const result = determineSortingGroup(file, specWithCascade(CASCADE), ctxWithFrontmatters(frontmatter ? {[FILE_PATH]: frontmatter} : {}))
+			expect(result.metadataFieldValue).toStrictEqual(expected)
+		})
+		it('should apply the cascade at every level independently', () => {
+			const file: TFile = mockTFile('References', 'md', 111, MOCK_TIMESTAMP + 222, MOCK_TIMESTAMP + 333);
+			const result = determineSortingGroup(file, specWithCascade(CASCADE), ctxWithFrontmatters({[FILE_PATH]: {'mdata-3b': 'value 3b'}}))
+			expect(result).toEqual({
+				groupIdx: 0,
+				isFolder: false,
+				sortString: "References",
+				sortStringWithExt: "References.md",
+				ctime: MOCK_TIMESTAMP + 222,
+				mtime: MOCK_TIMESTAMP + 333,
+				path: FILE_PATH,
+				metadataFieldValue: 'def 3',
+				metadataFieldValueSecondary: 'References',
+				metadataFieldValueForDerived: 'value 3b',
+				metadataFieldValueForDerivedSecondary: 'def 4',
+			} as FolderItemForSorting);
+		})
+		it.each([
+			[CustomSortOrder.alphabetical, 'References'],
+			[CustomSortOrder.alphabeticalReverse, 'References'],
+			[CustomSortOrder.trueAlphabetical, 'References'],
+			[CustomSortOrder.excelBase26, 'References'],
+			[CustomSortOrder.vscUnicode, 'References'],
+			[CustomSortOrder.alphabeticalWithFileExt, 'References.md'],
+			[CustomSortOrder.alphabeticalReverseWithFileExt, 'References.md'],
+			[CustomSortOrder.trueAlphabeticalReverseWithFileExt, 'References.md'],
+			[CustomSortOrder.vscUnicodeNatural, 'References.md'],
+		])('should use the title as the value of the cascade step of order %s', (order: CustomSortOrder, expected: string) => {
+			const file: TFile = mockTFile('References', 'md', 111, MOCK_TIMESTAMP + 222, MOCK_TIMESTAMP + 333);
+			const result = determineSortingGroup(file, specWithCascade([{order: order}]), ctxWithFrontmatters({}))
+			expect(result.metadataFieldValue).toBe(expected)
+		})
+		it('should use the default metadata field or the with-metadata: field for the cascade step without metadata name', () => {
+			const file: TFile = mockTFile('References', 'md', 111, MOCK_TIMESTAMP + 222, MOCK_TIMESTAMP + 333);
+			const spec: CustomSortSpec = specWithCascade([{order: CustomSortOrder.byMetadataFieldAlphabetical}])
+			const ctx = ctxWithFrontmatters({[FILE_PATH]: {'sort-index-value': 'siv', 'grouping-field': 'gf'}})
+			expect(determineSortingGroup(file, spec, ctx).metadataFieldValue).toBe('siv')
+			spec.groups[0].withMetadataFieldName = 'grouping-field'
+			expect(determineSortingGroup(file, spec, ctx).metadataFieldValue).toBe('gf')
+		})
+		it('should apply the value extractor of each step independently and continue the cascade when nothing is extracted', () => {
+			const file: TFile = mockTFile('References', 'md', 111, MOCK_TIMESTAMP + 222, MOCK_TIMESTAMP + 333);
+			const spec: CustomSortSpec = specWithCascade([
+				{order: CustomSortOrder.byMetadataFieldAlphabetical, byMetadata: 'm2', metadataValueExtractor: extractorsUnitTests.extractorFnForDate_mmddyyyy},
+				{order: CustomSortOrder.byMetadataFieldAlphabetical, metadataDefaultValue: 'zzz', defaultValueOnly: true}
+			], extractorsUnitTests.extractorFnForDate_ddmmyyyy)
+			expect(determineSortingGroup(file, spec, ctxWithFrontmatters({[FILE_PATH]: {m1: '13/02/2000', m2: '02/14/2001'}})).metadataFieldValue)
+				.toBe(extractorsUnitTests.extractorFnForDate_ddmmyyyy('13/02/2000'))
+			expect(determineSortingGroup(file, spec, ctxWithFrontmatters({[FILE_PATH]: {m1: 'not a date', m2: '02/14/2001'}})).metadataFieldValue)
+				.toBe(extractorsUnitTests.extractorFnForDate_mmddyyyy('02/14/2001'))
+			expect(determineSortingGroup(file, spec, ctxWithFrontmatters({[FILE_PATH]: {m2: 'not a date'}})).metadataFieldValue)
+				.toBe('zzz')
+		})
+		it('should sort items by values from the cascade, interleaved (parsed sorting spec)', () => {
+			const parsed = new SortingSpecProcessor().parseSortSpecFromText([
+				'target-folder: /',
+				'/:files',
+				'  < a-z by-metadata: title-override',
+				'    < by-metadata: alt-title',
+				'      < a-z'
+			], 'mock-folder', 'custom-name-note.md')
+			const spec: CustomSortSpec = parsed!.sortSpecByPath!['/']
+			const ctx = ctxWithFrontmatters({
+				'Some parent folder/A.md': {'title-override': 'm'},
+				'Some parent folder/B.md': {'alt-title': 'c'},
+				'Some parent folder/C.md': {'title-override': 'a', 'alt-title': 'z'},
+				'Some parent folder/D.md': {},
+				'Some parent folder/x.md': {'title-override': null, 'alt-title': null},
+			})
+			const items = ['A', 'B', 'C', 'D', 'x'].map((name) => determineSortingGroup(mockTFile(name, 'md', 111, MOCK_TIMESTAMP, MOCK_TIMESTAMP), spec, ctx))
+			expect(items.map((it) => it.metadataFieldValue)).toEqual(['m', 'c', 'a', 'D', 'x'])
+			const sorterFn = getSorterFnFor(spec.groups[0].sorting!.order, undefined, SortingLevelId.forPrimary)
+			expect([...items].sort(sorterFn).map((it) => it.sortString)).toEqual(['C', 'B', 'D', 'A', 'x'])
+		})
+		describe('with by-sorting-symbol', () => {
+			const FM: {[path: string]: {[key: string]: any}} = {
+				'Some parent folder/Plain A.md': {timestamp: '20/02/2024'},
+				'Some parent folder/Plain B.md': {timestamp: '01/04/2024'},
+				'Some parent folder/Mixed Feb-01-2024.md': {timestamp: '01/12/2024'},
+			}
+			const parseSpec = (orderLines: Array<string>): CustomSortSpec => new SortingSpecProcessor().parseSortSpecFromText([
+				'target-folder: /',
+				'  /+ ... \\[Mmm-dd-yyyy]',
+				'  /+ \\[dd-Mmm-yyyy] ...',
+				'  /+ with-metadata: timestamp',
+				...orderLines
+			], 'mock-folder', 'custom-name-note.md')!.sortSpecByPath!['/']
+			const determine = (spec: CustomSortSpec, names: Array<string>) =>
+				names.map((name) => determineSortingGroup(mockTFile(name, 'md', 111, MOCK_TIMESTAMP, MOCK_TIMESTAMP), spec, ctxWithFrontmatters(FM)))
+			it('should prefer the date from the title over the date from metadata, interleaved (combined groups)', () => {
+				const spec = parseSpec([
+					'     > a-z by-sorting-symbol',
+					'       > by-metadata: timestamp using-extractor: date(dd/mm/yyyy)'
+				])
+				const items = determine(spec, ['Meeting Mar-05-2024', '12-Jan-2024 Notes', 'Plain A', 'Plain B', 'Mixed Feb-01-2024'])
+				expect(items.map((it) => it.groupIdx)).toEqual([0, 0, 0, 0, 0])
+				expect(items.map((it) => it.metadataFieldValue)).toEqual([
+					'2024-03-05////Meeting Mar-05-2024',
+					'2024-01-12////12-Jan-2024 Notes',
+					'2024-02-20//',
+					'2024-04-01//',
+					'2024-02-01////Mixed Feb-01-2024'
+				])
+				const sorterFn = getSorterFnFor(spec.groups[0].sorting!.order, undefined, SortingLevelId.forPrimary)
+				expect([...items].sort(sorterFn).map((it) => it.sortString))
+					.toEqual(['Plain B', '2024-03-05////Meeting Mar-05-2024', 'Plain A', '2024-02-01////Mixed Feb-01-2024', '2024-01-12////12-Jan-2024 Notes'])
+			})
+			it('should give no value when the sorting symbol did not match and there is no cascade', () => {
+				const spec = parseSpec(['     > a-z by-sorting-symbol'])
+				expect(determine(spec, ['Plain A', 'Meeting Mar-05-2024']).map((it) => it.metadataFieldValue))
+					.toEqual([undefined, '2024-03-05////Meeting Mar-05-2024'])
+			})
+			it('should include the file extension for a-z.', () => {
+				const spec = parseSpec(['     < a-z. by-sorting-symbol'])
+				expect(determine(spec, ['Meeting Mar-05-2024']).map((it) => it.metadataFieldValue))
+					.toEqual(['2024-03-05////Meeting Mar-05-2024.md'])
+			})
+		})
+	})
+
 	it('should correctly apply priority group', () => {
 		// given
 		const file: TFile = mockTFile('Abcdef!', 'md', 111, MOCK_TIMESTAMP + 222, MOCK_TIMESTAMP + 333);
@@ -2564,6 +2826,107 @@ describe('determineSortingGroup', () => {
 			mtime: MOCK_TIMESTAMP + 333,
 			path: 'Some parent folder/Hello :-).md'
 		});
+	})
+})
+
+describe('sorting with cascading value providers (parsed spec, full comparator chain)', () => {
+	const ctxFor = (fm: {[path: string]: {[key: string]: any}}, indexNoteBasename?: string): ProcessingContext => ({
+		_mCache: {
+			getCache: (path: string): CachedMetadata | undefined => fm[path] ? {frontmatter: {...fm[path], position: MockedLoc}} : undefined
+		} as MetadataCache,
+		plugin: { indexNoteBasename: () => indexNoteBasename } as any
+	} as ProcessingContext)
+	const parseSpec = (lines: Array<string>): CustomSortSpec => {
+		const errorsLogger = jest.fn()
+		const spec = new SortingSpecProcessor(errorsLogger).parseSortSpecFromText(['target-folder: /', ...lines], 'mock-folder', 'custom-name-note.md')?.sortSpecByPath!['/']
+		expect(errorsLogger).not.toHaveBeenCalled()
+		return spec!
+	}
+	// File names, each with optional frontmatter, in the folder 'Some parent folder' (see mockTFile)
+	const sortFiles = (spec: CustomSortSpec, files: {[name: string]: {[key: string]: any}|undefined}): Array<string> => {
+		const fm: {[path: string]: {[key: string]: any}} = {}
+		Object.entries(files).forEach(([name, frontmatter]) => { if (frontmatter) fm[`Some parent folder/${name}.md`] = frontmatter })
+		const items = Object.keys(files).map((name) => determineSortingGroup(mockTFile(name, 'md', 111, MOCK_TIMESTAMP, MOCK_TIMESTAMP), spec, ctxFor(fm)))
+		return items.sort(getComparator(spec)).map((it) => it.path.substring('Some parent folder/'.length))
+	}
+	it('should apply the cascaded primary order of a group and then its secondary order', () => {
+		const spec = parseSpec([
+			'/:files',
+			'  < a-z by-metadata: m1, < a-z by-metadata: s1',
+			'    < by-metadata: m2, < a-z',
+		])
+		expect(sortFiles(spec, {
+			'A': {m1: 'x', s1: '2'},
+			'B': {m2: 'x', s1: '1'},
+			'C': {m1: 'a'},
+			'D': {},
+			'E': {m2: 'x'},
+		})).toEqual(['C.md', 'B.md', 'A.md', 'E.md', 'D.md'])
+	})
+	it('should apply the cascaded folder-level order to a group without own order', () => {
+		const spec = parseSpec([
+			'< a-z by-metadata: m1',
+			'  < a-z',
+			'/:files',
+		])
+		expect(sortFiles(spec, {
+			'A': {m1: 'z'},
+			'B': undefined,
+			'C': {m1: 'a'},
+		})).toEqual(['C.md', 'B.md', 'A.md'])
+	})
+	it('should apply the cascaded folder-level secondary order with by-sorting-symbol, also to outsiders', () => {
+		const spec = parseSpec([
+			'< modified, > a-z by-sorting-symbol',
+			'  , > by-metadata: m1',
+			'/:files Chapter \\d+ ...',
+		])
+		expect(sortFiles(spec, {
+			'Chapter 2 intro': undefined,
+			'Notes': {m1: 'aaa'},
+			'Chapter 10 the end': {m1: 'zzz'},
+			'Other': {m1: 'zzz'},
+		})).toEqual(['Chapter 10 the end.md', 'Chapter 2 intro.md', 'Other.md', 'Notes.md'])
+	})
+	it('should compare values of different types from the cascade as text', () => {
+		const spec = parseSpec([
+			'/:files',
+			'  < a-z by-metadata: m1',
+			'    < a-z',
+		])
+		expect(sortFiles(spec, {
+			'A': {m1: 10},
+			'B': {m1: 5},
+			'7 days': undefined,
+			'C': {m1: false},
+			'flat': undefined,
+		})).toEqual(['B.md', '7 days.md', 'A.md', 'C.md', 'flat.md'])
+	})
+	it('should take the value of a cascade step from the index note of a folder first, then from the folder note', () => {
+		const spec = parseSpec([
+			'/folders',
+			'  < a-z by-metadata: m1',
+			'    < by-metadata: m2',
+		])
+		const fm = {
+			'Alpha/Alpha.md': {m2: 'from folder note'},
+			'Alpha/index.md': {m2: 'from index note'},
+		}
+		const folder: TFolder = mockTFolder('Alpha')
+		expect(determineSortingGroup(folder, spec, ctxFor(fm, 'index')).metadataFieldValue).toBe('from index note')
+		expect(determineSortingGroup(folder, spec, ctxFor(fm, 'other-index')).metadataFieldValue).toBe('from folder note')
+		expect(determineSortingGroup(folder, spec, ctxFor({...fm, 'Alpha/index.md': {m1: 'm1 from index note'}}, 'index')).metadataFieldValue).toBe('m1 from index note')
+	})
+	it('should use the normalized number matched by a numeric sorting symbol, for files and folders', () => {
+		const spec = parseSpec([
+			'% Part \\d+',
+			'  < a-z by-sorting-symbol',
+		])
+		const file = determineSortingGroup(mockTFile('Part 12', 'md', 111, MOCK_TIMESTAMP, MOCK_TIMESTAMP), spec, ctxFor({}))
+		const folder = determineSortingGroup(mockTFolder('Part 3'), spec, ctxFor({}))
+		expect(file.metadataFieldValue).toBe('00000012////Part 12')
+		expect(folder.metadataFieldValue).toBe('00000003////Part 3')
+		expect([file, folder].sort(getComparator(spec)).map((it) => it.path)).toEqual(['Part 3', 'Some parent folder/Part 12.md'])
 	})
 })
 
@@ -2842,7 +3205,7 @@ describe('sorterByMetadataField - string metadata', () => {
 
 	])('straight order %s, comparing %s and %s should return %s for sortStrings %s and %s',
 		(straight: boolean, metadataA: string|undefined, metadataB: string|undefined, order: number, sortStringA: string, sortStringB) => {
-		const sorterFn = sorterByMetadataField(!straight, false)
+		const sorterFn = sorterByMetadataField(!straight, undefined, CollatorCompare)
 		const itemA: Partial<FolderItemForSorting> = {metadataFieldValue: metadataA, sortString: sortStringA}
 		const itemB: Partial<FolderItemForSorting> = {metadataFieldValue: metadataB, sortString: sortStringB}
 		const result = sorterFn(itemA as FolderItemForSorting, itemB as FolderItemForSorting)
@@ -2887,7 +3250,7 @@ describe('sorterByMetadataField - boolean metadata', () => {
 
 	])('straight order %s, comparing %s and %s should return %s for sortStrings %s and %s',
 		(straight: boolean, metadataA: boolean|string|undefined, metadataB: boolean|string|undefined, order: number, sortStringA: string, sortStringB) => {
-			const sorterFn = sorterByMetadataField(!straight, false)
+			const sorterFn = sorterByMetadataField(!straight, undefined, CollatorCompare)
 			const itemA: Partial<FolderItemForSorting> = {metadataFieldValue: metadataA as any, sortString: sortStringA}
 			const itemB: Partial<FolderItemForSorting> = {metadataFieldValue: metadataB as any, sortString: sortStringB}
 			const result = sorterFn(itemA as FolderItemForSorting, itemB as FolderItemForSorting)
@@ -2922,7 +3285,7 @@ describe('sorterByBookmarkOrder', () => {
 
 	])('straight order %s, comparing %s and %s should return %s for sortStrings %s and %s',
 		(straight: boolean, bookmarkA: number|undefined, bookmarkB: number|undefined, order: number, sortStringA: string, sortStringB) => {
-			const sorterFn = sorterByBookmarkOrder(!straight, false)
+			const sorterFn = sorterByBookmarkOrder(!straight)
 			const itemA: Partial<FolderItemForSorting> = {bookmarkedIdx: bookmarkA, sortString: sortStringA}
 			const itemB: Partial<FolderItemForSorting> = {bookmarkedIdx: bookmarkB, sortString: sortStringB}
 			const result = sorterFn(itemA as FolderItemForSorting, itemB as FolderItemForSorting)
@@ -3032,4 +3395,141 @@ describe('fileGoesFirstWhenSameBasenameAsFolder', () => {
 			expect(resultFilePreferred).toBe(filePreferredOder)
 			expect(resultFolderPreferred).toBe(folderPreferredOrder)
 		})
+})
+
+describe('sorting by metadata with unicode orders', () => {
+	// The same metadata value at every sorting level, to verify each level reads its own value
+	const item = (v: any): FolderItemForSorting => ({
+		sortString: `item ${v}`,
+		metadataFieldValue: v,
+		metadataFieldValueSecondary: v,
+		metadataFieldValueForDerived: v,
+		metadataFieldValueForDerivedSecondary: v
+	} as FolderItemForSorting)
+	const LEVELS = [SortingLevelId.forPrimary, SortingLevelId.forSecondary, SortingLevelId.forDerivedPrimary, SortingLevelId.forDerivedSecondary]
+	const sortedValues = (values: Array<any>, order: CustomSortOrder, level: SortingLevelId): Array<any> =>
+		values.map(item).sort(getSorterFnFor(order, undefined, level)).map((it) => it.metadataFieldValue)
+
+	describe.each(LEVELS)('at sorting level %s', (level: SortingLevelId) => {
+		it('vsc-unicode - code point order of the text representation, items without the metadata last', () => {
+			const values = ['b', undefined, 'Part 2', 'B', 9, 'a', '_x', 'Part 10', 'A', 10, true]
+			expect(sortedValues(values, CustomSortOrder.byMetadataFieldVscUnicode, level))
+				.toEqual([10, 9, 'A', 'B', 'Part 10', 'Part 2', '_x', 'a', 'b', true, undefined])
+		})
+		it('vsc-unicode reverse - items without the metadata last', () => {
+			const values = ['b', undefined, 'Part 2', 'B', 9, 'a', '_x', 'Part 10', 'A', 10, true]
+			expect(sortedValues(values, CustomSortOrder.byMetadataFieldVscUnicodeReverse, level))
+				.toEqual([true, 'b', 'a', '_x', 'Part 2', 'Part 10', 'B', 'A', 9, 10, undefined])
+		})
+		it('vsc-unicode-natural - digit runs compared numerically, case insensitive, items without the metadata last', () => {
+			const values = ['b', undefined, 'Part 10', 'A', 10, 'Part 2', 9, 'c']
+			expect(sortedValues(values, CustomSortOrder.byMetadataFieldVscUnicodeNatural, level))
+				.toEqual([9, 10, 'A', 'b', 'c', 'Part 2', 'Part 10', undefined])
+		})
+		it('vsc-unicode-natural reverse - items without the metadata last', () => {
+			const values = ['b', undefined, 'Part 10', 'A', 10, 'Part 2', 9, 'c']
+			expect(sortedValues(values, CustomSortOrder.byMetadataFieldVscUnicodeNaturalReverse, level))
+				.toEqual(['Part 10', 'Part 2', 'c', 'b', 'A', 10, 9, undefined])
+		})
+	})
+
+	it('the unicode orders differ from a-z for the same values', () => {
+		const values = ['b', 'B', 'a', 'Part 10', 'Part 2']
+		expect(sortedValues(['b', 'C', 'a'], CustomSortOrder.byMetadataFieldAlphabetical, SortingLevelId.forPrimary)).toEqual(['a', 'b', 'C'])
+		expect(sortedValues(['b', 'C', 'a'], CustomSortOrder.byMetadataFieldVscUnicode, SortingLevelId.forPrimary)).toEqual(['C', 'a', 'b'])
+		expect(sortedValues(values, CustomSortOrder.byMetadataFieldVscUnicode, SortingLevelId.forPrimary)).toEqual(['B', 'Part 10', 'Part 2', 'a', 'b'])
+	})
+
+	it('should read the metadata (with the default value) for the unicode orders', () => {
+		const file: TFile = mockTFile('References', 'md', 111, MOCK_TIMESTAMP + 222, MOCK_TIMESTAMP + 333);
+		const sortSpec: CustomSortSpec = {
+			targetFoldersPaths: ['/'],
+			groups: [{
+				type: CustomSortGroupType.ExactPrefix,
+				exactPrefix: 'Ref',
+				sorting: {order: CustomSortOrder.byMetadataFieldVscUnicode, byMetadata: 'mdata-1'},
+				secondarySorting: {order: CustomSortOrder.byMetadataFieldVscUnicodeReverse, byMetadata: 'mdata-2', metadataDefaultValue: 'def 2'},
+			}],
+			defaultSorting: {order: CustomSortOrder.byMetadataFieldVscUnicodeNatural, byMetadata: 'mdata-3'},
+			defaultSecondarySorting: {order: CustomSortOrder.byMetadataFieldVscUnicodeNaturalReverse, byMetadata: 'mdata-4', metadataDefaultValue: 'def 4'},
+		}
+		const ctx: Partial<ProcessingContext> = {
+			_mCache: {
+				getCache: function (path: string): CachedMetadata | undefined {
+					return {
+						'Some parent folder/References.md': {
+							frontmatter: {
+								'mdata-1': 'value 1',
+								'mdata-3': 'value 3',
+								position: MockedLoc
+							}
+						}
+					}[path]
+				}
+			} as MetadataCache
+		}
+		const result = determineSortingGroup(file, sortSpec, ctx as ProcessingContext)
+		expect(result.metadataFieldValue).toBe('value 1')
+		expect(result.metadataFieldValueSecondary).toBe('def 2')
+		expect(result.metadataFieldValueForDerived).toBe('value 3')
+		expect(result.metadataFieldValueForDerivedSecondary).toBe('def 4')
+	})
+})
+
+describe('ExcelBase26Compare', () => {
+	const sign = (n: number) => n < 0 ? -1 : (n > 0 ? 1 : 0)
+	it.each([
+		['a', 'b', -1],
+		['z', 'aa', -1],      // shorter goes first
+		['zz', 'aaa', -1],
+		['aa', 'ab', -1],
+		['az', 'ba', -1],
+		['zzz', 'aaa', 1],
+		['b', 'a', 1],
+		['a', 'a', 0],
+		['A', 'a', 0],        // case-insensitive
+		['Ab', 'aB', 0],
+		['abc', 'abcd', 0],   // characters after the 3rd have no influence
+		['abcz', 'abca', 0],
+		['abcd', 'abd', -1],  // only 'abc' vs 'abd' compared
+		['zzzz', 'aaaa', 1],
+		['', 'a', -1],
+		['', '', 0],
+		['a1', 'aa', -1],     // characters other than letters count, compared as with true a-z
+		['b', 'a1', -1],
+		['1', 'a', -1],
+	])('comparing >%s< and >%s< should give %s', (a: string, b: string, expected: number) => {
+		expect(sign(ExcelBase26Compare(a, b))).toBe(expected)
+		expect(sign(ExcelBase26Compare(b, a))).toBe(-expected || 0)
+	})
+	it('should order the Excel column names', () => {
+		const names = ['aaa', 'B', 'ZZ', 'a', 'Aa', 'zzz', 'z', 'ab', 'AAB', 'ba']
+		expect([...names].sort(ExcelBase26Compare)).toEqual(['a', 'B', 'z', 'Aa', 'ab', 'ba', 'ZZ', 'aaa', 'AAB', 'zzz'])
+	})
+})
+
+describe('sorting with excel-base26 order', () => {
+	const item = (name: string, v?: any): FolderItemForSorting => ({
+		sortString: name,
+		sortStringWithExt: `${name}.md`,
+		metadataFieldValue: v,
+		metadataFieldValueSecondary: v,
+		metadataFieldValueForDerived: v,
+		metadataFieldValueForDerivedSecondary: v
+	} as FolderItemForSorting)
+	it('should sort item names, ascending and descending', () => {
+		const items = ['c', 'AB', 'b', 'zz', 'Aaa'].map((n) => item(n))
+		expect([...items].sort(getSorterFnFor(CustomSortOrder.excelBase26)).map((it) => it.sortString))
+			.toEqual(['b', 'c', 'AB', 'zz', 'Aaa'])
+		expect([...items].sort(getSorterFnFor(CustomSortOrder.excelBase26Reverse)).map((it) => it.sortString))
+			.toEqual(['Aaa', 'zz', 'AB', 'c', 'b'])
+	})
+	it.each([SortingLevelId.forPrimary, SortingLevelId.forSecondary, SortingLevelId.forDerivedPrimary, SortingLevelId.forDerivedSecondary])
+	('should sort by metadata at sorting level %s, items without the metadata last', (level: SortingLevelId) => {
+		const items = [item('n1', 'zz'), item('n2', undefined), item('n3', 'B'), item('n4', 'aa'), item('n5', 'col a')]
+		expect([...items].sort(getSorterFnFor(CustomSortOrder.byMetadataFieldExcelBase26, undefined, level)).map((it) => it.sortString))
+			.toEqual(['n3', 'n4', 'n1', 'n5', 'n2'])
+		expect([...items].sort(getSorterFnFor(CustomSortOrder.byMetadataFieldExcelBase26Reverse, undefined, level)).map((it) => it.sortString))
+			.toEqual(['n5', 'n1', 'n4', 'n3', 'n2'])
+	})
 })

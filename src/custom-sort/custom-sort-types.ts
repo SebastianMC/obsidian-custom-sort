@@ -49,6 +49,14 @@ export enum CustomSortOrder {
 	vscUnicodeReverse,         // ... see compareFilesUnicode function https://github.com/microsoft/vscode/blob/a19b2d5fb0202e00fb930dc850d2695ec512e495/src/vs/base/common/comparers.ts#L80
 	vscUnicodeNatural, // vsc-unicode but digit runs compared numerically (Part 2 < Part 10), non-digits by UTF-16 codepoint (ASCII < CJK)
 	vscUnicodeNaturalReverse,
+	byMetadataFieldVscUnicode,
+	byMetadataFieldVscUnicodeReverse,
+	byMetadataFieldVscUnicodeNatural,
+	byMetadataFieldVscUnicodeNaturalReverse,
+	excelBase26, // like Excel column names: a ... z, aa ... zz, aaa ... zzz, case-insensitive, only the first 3 characters matter
+	excelBase26Reverse,
+	byMetadataFieldExcelBase26,
+	byMetadataFieldExcelBase26Reverse,
 	default = alphabeticalWithFilesPreferred
 }
 
@@ -64,6 +72,18 @@ export interface CustomSort {
 	order: CustomSortOrder    // mandatory
 	byMetadata?: string
 	metadataValueExtractor?: MDataExtractor
+	metadataDefaultValue?: string  // used when the metadata field is missing or empty, e.g. 'by-metadata: priority default(5)'
+	// Cascading value providers, consulted in sequence when the value is missing (by-metadata: sorting only), e.g.
+	//    < a-z by-metadata: title-override
+	//      < by-metadata: alt-title
+	//        < a-z
+	// A step is by-metadata: (order is by-metadata), the title (order is not by-metadata) or a default(...) alone (defaultValueOnly)
+	cascade?: Array<CustomSort>
+	defaultValueOnly?: boolean  // cascade step consisting only of default(...), the metadataDefaultValue is the value
+	// The value is the part of the title matched by the sorting symbol of the group (e.g. \d+ or \[dd-Mmm-yyyy]), none if not matched
+	//    e.g. '> a-z by-sorting-symbol'. The order is the by-metadata variant, to compare it with values from metadata
+	bySortingSymbol?: boolean
+	sortingSymbolWithFileExt?: boolean  // by-sorting-symbol with the file extension, e.g. '< a-z. by-sorting-symbol'
 }
 
 export interface RecognizedSorting {
